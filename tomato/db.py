@@ -46,6 +46,10 @@ def initialize():
 
 @contextmanager
 def write(db):
+    if getattr(db, "postgres", False):
+        with db.raw.transaction():
+            yield db
+        return
     # Acquire the writer lock BEFORE reading state. A failed transaction leaves
     # both the job and the previous state intact, even after process death.
     db.execute("BEGIN IMMEDIATE")

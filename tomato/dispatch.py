@@ -1,13 +1,13 @@
-"""Durable dispatch and offer expiry. All mutations run inside BEGIN IMMEDIATE.
+"""Durable dispatch and offer expiry.
 
-SQLite admits a single writer. A queue item and its effects commit together,
-so a worker crash needs neither a lease timeout nor a compensating transaction.
+SQLite admits a single writer. PostgreSQL writers lock pickup, order and
+rider in that order. A queue item and its effects commit together, so a worker
+crash needs neither a lease timeout nor a compensating transaction.
 """
 
 import logging
 import math
 import os
-import sqlite3
 import threading
 import time
 
@@ -21,6 +21,34 @@ SURGE = os.getenv("SURGE_ENABLED", "true").lower() in {"true", "yes", "1", "on"}
 BATCH = os.getenv("BATCH_ENABLED", "true").lower() in {"true", "yes", "1", "on"}
 if not math.isfinite(RADIUS) or RADIUS <= 0:
     raise ValueError("DISPATCH_RADIUS_M must be a positive number")
+
+
+def lock_order(db, order_id):
+    """Serialize a pickup's surge and route changes before locking individual orders.
+
+    The pickup never changes. NO KEY UPDATE still permits foreign-key references
+    from other transactions, including the location stream's event inserts.
+    """
+    if getattr(db, "postgres", False):
+        db.execute("""
+            SELECT a.id FROM actors a JOIN orders o ON o.restaurant_id=a.id
+            WHERE o.id=? FOR NO KEY UPDATE OF a
+        """, (order_id,))
+        db.execute("SELECT id FROM orders WHERE id=? FOR NO KEY UPDATE", (order_id,))
+
+
+def lock_rider(db, rider_id):
+    """One transaction-scoped rider lock across pickups, pings and API replicas."""
+    if getattr(db, "postgres", False):
+        db.execute("SELECT pg_advisory_xact_lock(hashtextextended(?, 2))", (rider_id,))
+
+
+def _lock_holder(db, order_id):
+    # The order lock keeps the holder stable until this transaction ends.
+    if getattr(db, "postgres", False):
+        owner = db.execute("SELECT rider_id FROM slots WHERE order_id=?", (order_id,)).fetchone()
+        if owner:
+            lock_rider(db, owner["rider_id"])
 
 
 def _bounds(lat, lng, meters):
@@ -40,39 +68,50 @@ def _candidates(db, order, now):
     ceiling = RADIUS * (2 if SURGE else 1)
     # Begin with the spatial index. For each rider keep one deterministic free
     # slot, but count every free slot when measuring supply around the pickup.
-    riders = db.execute("""
-        SELECT l.rider_id, min(s.slot_no) AS slot, count(*) AS supply,
-               distance(l.lat,l.lng,?,?) AS meters
-        FROM geo g CROSS JOIN locations l ON l.pk=g.pk
-        JOIN actors a ON a.id=l.rider_id
-        JOIN slots s ON s.rider_id=l.rider_id
-        WHERE g.max_lat>=? AND g.min_lat<=? AND g.max_lng>=? AND g.min_lng<=?
-          AND a.scope=? AND a.role='rider' AND s.state='FREE' AND l.seen>?
-        GROUP BY l.rider_id
-        HAVING meters<=?
-    """, (lat, lng, *_bounds(lat, lng, ceiling), order["scope"], now - FRESH_SECONDS, ceiling)).fetchall()
+    bounds = _bounds(lat, lng, ceiling)
+    if getattr(db, "postgres", False):
+        south, north, west, east = bounds
+        bounds = west, south, east, north
+        source = "locations l"
+        spatial = "point(l.lng,l.lat) <@ box(point(?,?),point(?,?))"
+    else:
+        source = "geo g CROSS JOIN locations l ON l.pk=g.pk"
+        spatial = "g.max_lat>=? AND g.min_lat<=? AND g.max_lng>=? AND g.min_lng<=?"
+    riders = db.execute(f"""
+        SELECT * FROM (
+            SELECT l.rider_id, min(s.slot_no) AS slot, count(*) AS supply,
+                   distance(l.lat,l.lng,?,?) AS meters
+            FROM {source}
+            JOIN actors a ON a.id=l.rider_id
+            JOIN slots s ON s.rider_id=l.rider_id
+            WHERE {spatial}
+              AND a.scope=? AND a.role='rider' AND s.state='FREE' AND l.seen>?
+            GROUP BY l.rider_id,l.lat,l.lng
+        ) nearby WHERE meters<=?
+    """, (lat, lng, *bounds, order["scope"], now - FRESH_SECONDS, ceiling)).fetchall()
 
     surge = SURGE and bool(order["surge"])
     if SURGE and not surge:
         # Count orders still waiting for offers at this pickup. Keep a surge
         # decision for that wave so its final order can still reach riders.
-        waiting = db.execute("""
-            SELECT o.id FROM orders o
-            WHERE o.restaurant_id=? AND o.scope=? AND o.status='READY' AND o.rider_id IS NULL
-              AND NOT EXISTS (SELECT 1 FROM offers WHERE order_id=o.id AND status='PENDING')
-        """, (order["restaurant_id"], order["scope"])).fetchall()
+        waiting = """
+            WHERE restaurant_id=? AND scope=? AND status='READY' AND rider_id IS NULL
+              AND NOT EXISTS (SELECT 1 FROM offers WHERE order_id=orders.id AND status='PENDING')
+        """
+        pickup = (order["restaurant_id"], order["scope"])
+        demand = db.execute("SELECT count(*) AS demand FROM orders " + waiting, pickup).fetchone()["demand"]
         local_slots = sum(r["supply"] for r in riders if r["meters"] <= RADIUS)
-        if len(waiting) >= 2 and len(waiting) > local_slots:
+        if demand >= 2 and demand > local_slots:
             surge = True
-            db.executemany("UPDATE orders SET surge=1 WHERE id=?", waiting)
+            db.execute("UPDATE orders SET surge=1 " + waiting, pickup)
 
     # Try every eligible rider once before starting the next pass. A brief
     # cooldown prevents instantly returning the same rider's expired offer.
     history = db.execute("""
-        SELECT rider_id, count(*), max(expires) FROM offers
+        SELECT rider_id, count(*) AS attempts, max(expires) AS last_expiry FROM offers
         WHERE order_id=? AND status='EXPIRED' GROUP BY rider_id
     """, (order["id"],))
-    attempts = {rider: (count, last) for rider, count, last in history}
+    attempts = {row["rider_id"]: (row["attempts"], row["last_expiry"]) for row in history}
     eligible = []
     for row in riders:
         if not surge and row["meters"] > RADIUS:
@@ -104,20 +143,38 @@ def _dispatch(db, order_id, now):
                    (order_id, now + delay))
         return
 
-    _, _, rider, slot = choice
+    _, meters, rider, slot = choice
+    if getattr(db, "postgres", False):
+        lock_rider(db, rider)
+        # Another pickup may have taken the slot since the nearest lookup.
+        # Recheck availability and range under the rider lock. If the position
+        # changed, rank candidates again in a fresh transaction. Taking a
+        # second rider lock here could cause a cycle with another worker.
+        now = time.time()
+        current = db.execute("""
+            SELECT s.slot_no, distance(l.lat,l.lng,?,?) AS meters
+            FROM slots s JOIN locations l ON l.rider_id=s.rider_id
+            WHERE s.rider_id=? AND s.state='FREE' AND l.seen>?
+            ORDER BY s.slot_no LIMIT 1 FOR UPDATE OF s
+        """, (order["pickup_lat"], order["pickup_lng"], rider, now - FRESH_SECONDS)).fetchone()
+        if current is None or current["meters"] != meters:
+            db.execute("INSERT INTO jobs(kind,order_id,due) VALUES('dispatch',?,?)",
+                       (order_id, now + 0.1))
+            return
+        slot = current["slot_no"]
     offer = uid()
     expires = now + OFFER_SECONDS
     db.execute("""
         INSERT INTO offers(id,order_id,rider_id,issued,expires,status,surge)
         VALUES(?,?,?,?,?,'PENDING',?)
-    """, (offer, order_id, rider, now, expires, surge))
+    """, (offer, order_id, rider, now, expires, int(surge)))
     changed = db.execute("""
         UPDATE slots SET state='RESERVED',order_id=?,offer_id=?
         WHERE rider_id=? AND slot_no=? AND state='FREE'
     """, (order_id, offer, rider, slot)).rowcount
     if changed != 1:
         raise RuntimeError("Missing free slot during dispatch")
-    db.execute("UPDATE orders SET no_rider=0,surge=? WHERE id=?", (surge, order_id))
+    db.execute("UPDATE orders SET no_rider=0,surge=? WHERE id=?", (int(surge), order_id))
     db.execute("INSERT INTO jobs(kind,order_id,offer_id,due) VALUES('expire',?,?,?)",
                (order_id, offer, expires))
     emit(db, order_id, "offer")
@@ -125,6 +182,7 @@ def _dispatch(db, order_id, now):
 
 def _expire(db, job, now):
     order, offer = job["order_id"], job["offer_id"]
+    _lock_holder(db, order)
     changed = db.execute("""
         UPDATE offers SET status='EXPIRED'
         WHERE id=? AND order_id=? AND status='PENDING' AND expires<=?
@@ -135,18 +193,51 @@ def _expire(db, job, now):
         UPDATE slots SET state='FREE',order_id=NULL,offer_id=NULL
         WHERE offer_id=? AND order_id=? AND state='RESERVED'
     """, (offer, order))
-    db.execute("INSERT OR IGNORE INTO jobs(kind,order_id,due) VALUES('dispatch',?,?)",
+    db.execute("INSERT INTO jobs(kind,order_id,due) VALUES('dispatch',?,?) ON CONFLICT DO NOTHING",
                (order, now))
     emit(db, order, "expired")
 
 
-def process_one(db: sqlite3.Connection) -> bool:
-    """Consume one due item. Re-read after the writer lock, never trust a precheck."""
-    if not db.execute("SELECT 1 FROM jobs WHERE due<=? LIMIT 1", (time.time(),)).fetchone():
-        return False
+def _postgres_job(db, now, order_id):
+    # Never take a job lock before the order. A cancellation or acceptance
+    # already holding that order may itself need to remove the same job.
+    scope = "AND j.order_id=?" if order_id is not None else ""
+    # A targeted delivery has no alternate pickup to claim. Wait briefly on
+    # its lock instead of paying a full queue retry on every collision.
+    skip = "SKIP LOCKED" if order_id is None else ""
+    args = (now, order_id) if order_id is not None else (now,)
+    pickup = db.execute(f"""
+        SELECT a.id FROM jobs j
+        JOIN orders o ON o.id=j.order_id JOIN actors a ON a.id=o.restaurant_id
+        WHERE j.due<=? {scope} ORDER BY j.due,j.id LIMIT 1
+        FOR NO KEY UPDATE OF a {skip}
+    """, args).fetchone()
+    if pickup is None:
+        return None
+    return db.execute(f"""
+        SELECT j.* FROM jobs j JOIN orders o ON o.id=j.order_id
+        WHERE o.restaurant_id=? AND j.due<=? {scope} ORDER BY j.due,j.id LIMIT 1
+        FOR NO KEY UPDATE OF o {skip}
+    """, (pickup["id"], *args)).fetchone()
+
+
+def process_one(db, *, order_id=None) -> bool:
+    """Consume one due item, optionally scoped to a tagged queue wakeup."""
+    pg = getattr(db, "postgres", False)
+    if not pg:
+        scope = "AND order_id=?" if order_id is not None else ""
+        args = (order_id,) if order_id is not None else ()
+        if not db.execute(f"SELECT 1 FROM jobs WHERE due<=? {scope} LIMIT 1",
+                          (time.time(), *args)).fetchone():
+            return False
     with write(db):
         now = time.time()
-        job = db.execute("SELECT * FROM jobs WHERE due<=? ORDER BY due,id LIMIT 1", (now,)).fetchone()
+        if pg:
+            job = _postgres_job(db, now, order_id)
+            now = time.time()
+        else:
+            job = db.execute(f"SELECT * FROM jobs WHERE due<=? {scope} ORDER BY due,id LIMIT 1",
+                             (now, *args)).fetchone()
         if job is None:
             return False
         db.execute("DELETE FROM jobs WHERE id=?", (job["id"],))
@@ -207,6 +298,14 @@ def _pair(db, order, now):
 
 def accept(db, rider_id, offer_id):
     """Caller owns the write transaction and emits the accepted order's event."""
+    if getattr(db, "postgres", False):
+        offer = db.execute("SELECT order_id,rider_id FROM offers WHERE id=?", (offer_id,)).fetchone()
+        if offer is None:
+            fail(404, "OFFER_NOT_FOUND", "Offer not found.")
+        if offer["rider_id"] != rider_id:
+            fail(403, "WRONG_RIDER", "Offer belongs to another rider.")
+        lock_order(db, offer["order_id"])
+        lock_rider(db, rider_id)
     order = db.execute("""
         SELECT o.*, f.status AS offer_state, f.expires, f.rider_id AS recipient,
                l.seen, l.lat AS rider_lat, l.lng AS rider_lng
@@ -255,6 +354,7 @@ def accept(db, rider_id, offer_id):
 
 def release(db, order_id):
     """Order has just reached a terminal state in the caller's transaction."""
+    _lock_holder(db, order_id)
     db.execute("DELETE FROM jobs WHERE order_id=?", (order_id,))
     db.execute("UPDATE offers SET status='CANCELLED' WHERE order_id=? AND status='PENDING'",
                (order_id,))

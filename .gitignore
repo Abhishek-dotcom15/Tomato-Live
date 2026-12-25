@@ -13,3 +13,5 @@ __pycache__/
 reports/
 .coverage
 .pytest_cache/
+.vercel/
+.neon-env*

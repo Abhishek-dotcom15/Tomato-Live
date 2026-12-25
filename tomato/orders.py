@@ -1,7 +1,6 @@
 """State machine, payment gating and resource scoping. Mutations run under write()."""
 import hashlib
 import json
-import sqlite3
 import time
 
 from . import dispatch
@@ -15,20 +14,23 @@ NEXT = {"PLACED": "ACCEPTED", "ACCEPTED": "READY", "READY": "PICKED_UP", "PICKED
 def seed(db, body):
     scope = uid()
     result = {}
+    actors, slots = [], []
     for role in ("restaurant", "customer", "rider"):
         count = getattr(body, role + "s")
         result[role + "s"] = group = []
         for _ in range(count):
             subject = uid()
             capacity = body.rider_capacity if role == "rider" else 0
-            db.execute("INSERT INTO actors VALUES (?,?,?,?,?,?)",
-                       (subject, scope, role, capacity, body.near.lat, body.near.lng))
+            actors.append((subject, scope, role, capacity, body.near.lat, body.near.lng))
             entry = dict(id=subject, token=issue(subject, role, scope))
             if capacity:
                 entry.update(capacity=capacity)
-                db.executemany("INSERT INTO slots(rider_id,slot_no) VALUES (?,?)",
-                               [(subject, n+1) for n in range(capacity)])
+                slots.extend((subject, n+1) for n in range(capacity))
             group.append(entry)
+    if actors:
+        db.executemany("INSERT INTO actors VALUES (?,?,?,?,?,?)", actors)
+    if slots:
+        db.executemany("INSERT INTO slots(rider_id,slot_no) VALUES (?,?)", slots)
     return result
 
 
@@ -46,6 +48,8 @@ def create(db, user, body, key):
     if not key or not key.strip() or len(key) > 128:
         fail(400, "KEY_REQUIRED", "Supply a nonempty Idempotency-Key of up to 128 characters.")
     fingerprint = hashlib.sha256(body.model_dump_json().encode()).hexdigest()
+    if getattr(db, "postgres", False):
+        db.execute("SELECT pg_advisory_xact_lock(hashtextextended(?,1))", (user["sub"] + ":" + key,))
     previous = db.execute("""SELECT id,fingerprint FROM orders WHERE customer_id=? AND idem=?""",
                           (user["sub"], key)).fetchone()
     if previous:
@@ -76,16 +80,17 @@ def create(db, user, body, key):
 
 def pay(db, body):
     order_id = body.data.order_id
-    order = db.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()
+    lock = " FOR NO KEY UPDATE" if getattr(db, "postgres", False) else ""
+    order = db.execute("SELECT * FROM orders WHERE id=?" + lock, (order_id,)).fetchone()
     if not order:
         fail(404, "NOT_FOUND", "Order not found.")
     if body.data.amount != order["total"]:
         fail(409, "AMOUNT_MISMATCH", "Payment amount must equal the order total.")
     if order["paid"] or order["status"] != "PLACED":
         fail(409, "PAYMENT_CONFLICT", "Order is already paid or closed.")
-    try:
-        db.execute("INSERT INTO payments VALUES (?,?,?,?)", (body.id, order_id, body.data.amount, time.time()))
-    except sqlite3.IntegrityError:
+    inserted = db.execute("INSERT INTO payments VALUES (?,?,?,?) ON CONFLICT DO NOTHING",
+                          (body.id, order_id, body.data.amount, time.time())).rowcount
+    if not inserted:
         fail(409, "EVENT_REPLAY", "Payment event already used.")
     db.execute("UPDATE orders SET paid=1 WHERE id=?", (order_id,))
     emit(db, order_id, "payment")
@@ -93,6 +98,13 @@ def pay(db, body):
 
 
 def transition(db, user, order_id, target):
+    # Acceptance and preparation only affect this order. The later stages
+    # can change route partners, so they also take the pickup lock.
+    if target in ("ACCEPTED", "READY"):
+        if getattr(db, "postgres", False):
+            db.execute("SELECT id FROM orders WHERE id=? FOR NO KEY UPDATE", (order_id,))
+    else:
+        dispatch.lock_order(db, order_id)
     row = authorized(db, user, order_id)
     current = row["status"]
     if target == "CANCELLED":
@@ -110,6 +122,8 @@ def transition(db, user, order_id, target):
         require(user, "rider", row["rider_id"])
         if not row["rider_id"]:
             fail(409, "NO_RIDER", "Accept the offer before pickup.")
+    if row["rider_id"]:
+        dispatch.lock_rider(db, row["rider_id"])
     now = time.time()
     db.execute("UPDATE orders SET status=?,stage_since=? WHERE id=?", (target,now,order_id))
     if target == "READY":

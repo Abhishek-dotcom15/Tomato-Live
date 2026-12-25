@@ -1,6 +1,6 @@
 """HTTP adapters. Domain writes and their outbox records share one transaction."""
 import asyncio
-from contextlib import asynccontextmanager, closing, contextmanager
+from contextlib import asynccontextmanager, contextmanager
 import json
 from pathlib import Path
 import os
@@ -9,6 +9,7 @@ import sqlite3
 import threading
 import time
 
+from anyio import from_thread
 from fastapi import Depends, FastAPI, Header, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
@@ -17,10 +18,21 @@ from starlette.exceptions import HTTPException
 from . import auth, dispatch, models as m, orders, support as ai
 from .db import connect, emit, fail, initialize, snapshot, uid, write
 
+CLOUD = os.getenv("TOMATO_CLOUD", "").lower() == "true"
+if CLOUD:
+    from . import cloud, neon
+
 
 @asynccontextmanager
 async def lifespan(app):
     auth.validate_settings()
+    if CLOUD:
+        if not os.getenv("DATABASE_URL"):
+            raise RuntimeError("Connect the production Neon database before starting.")
+        yield
+        return
+    if os.getenv("VERCEL_ENV") == "production":
+        raise RuntimeError("Enable TOMATO_CLOUD on Vercel. Local database files cannot be shared there.")
     initialize()
     stop = threading.Event()
     count = int(os.getenv("WORKERS", "2"))
@@ -114,6 +126,10 @@ async def signed_request(request: Request, signature: str = Header(alias="X-Sign
 
 @contextmanager
 def database(mutate=False):
+    if CLOUD:
+        with neon.session(mutate) as db:
+            yield db
+        return
     pool = app.state.writers if mutate else app.state.readers
     db = pool.get()
     try:
@@ -138,10 +154,11 @@ def health():
     with database() as db:
         due = db.execute("SELECT min(due) FROM jobs").fetchone()[0]
         lag = max(0, time.time() - due) if due else 0
-    alive = sum(w.is_alive() for w in app.state.workers)
-    if not alive or lag > 30:
+    alive = "queue" if CLOUD else sum(w.is_alive() for w in app.state.workers)
+    if not alive or (not CLOUD and lag > 30):
         fail(503, "WORKER_UNAVAILABLE", "No active worker or dispatch queue is overdue.")
-    return {"ok": True, "workers": alive, "oldest_due_seconds": round(lag, 2),
+    return {"ok": True, "workers": alive, "storage": "neon" if CLOUD else "sqlite",
+            "oldest_due_seconds": round(lag, 2),
             "evaluation": os.getenv("ENABLE_EVAL_ACTORS","").lower() == "true"}
 
 
@@ -178,7 +195,15 @@ def get_order(id: str, user=Depends(auth.actor)):
 def status(id: str, body: m.Transition, user=Depends(auth.actor)):
     """Paid orders can be ACCEPTED then READY by the restaurant. Assigned rider handles pickup and delivery."""
     with database(True) as db:
-        return orders.transition(db, user, id, body.status)
+        result = orders.transition(db, user, id, body.status)
+    if CLOUD and body.status == "READY":
+        # The order and durable job have committed. Send a wakeup only.
+        # If publishing is interrupted, the rider inbox repairs overdue wakeups.
+        try:
+            from_thread.run(cloud.signal, id, "ready")
+        except Exception:
+            cloud.log.warning("Wakeup failed. The durable READY job remains pending.")
+    return result
 
 
 @app.post("/api/payments/webhook", tags=["Orders"], dependencies=[Depends(signed_request)])
@@ -193,6 +218,7 @@ def ping(id: str, body: m.Point, user=Depends(auth.actor)):
     """Ping every 5 s. Eligibility ends at 60 s of silence."""
     auth.require(user, "rider", id)
     with database(True) as db:
+        dispatch.lock_rider(db, id)
         now = time.time()
         db.execute("""INSERT INTO locations(rider_id,lat,lng,seen) VALUES(?,?,?,?)
                       ON CONFLICT(rider_id) DO UPDATE SET lat=excluded.lat,lng=excluded.lng,seen=excluded.seen""",
@@ -205,10 +231,14 @@ def ping(id: str, body: m.Point, user=Depends(auth.actor)):
 @app.get("/api/riders/{id}/offers", response_model=m.Inbox, tags=["Riders"])
 def offers(id: str, user=Depends(auth.actor)):
     auth.require(user, "rider", id)
-    with database() as db:
+    with (neon.connection() if CLOUD else database()) as db:
         rows = db.execute("""SELECT id AS offer_id,order_id FROM offers
                           WHERE rider_id=? AND status='PENDING' AND expires>? ORDER BY issued""", (id, time.time()))
-        return {"offers": [dict(row) for row in rows]}
+        result = {"offers": [dict(row) for row in rows]}
+        overdue = cloud.delayed_jobs(db, user["scope"]) if CLOUD and cloud.should_check(user["scope"]) else []
+    if overdue:
+        from_thread.run(cloud.recover, overdue)
+    return result
 
 
 @app.post("/api/riders/{id}/offers/{offerId}/accept", response_model=m.Order, tags=["Riders"])
@@ -225,6 +255,17 @@ def support(body: m.Ask, user=Depends(auth.actor)):
     """Ask where your order is or why it's late. A local intent model invokes scoped tools."""
     auth.require(user, "customer")
     with database(True) as db:
+        if CLOUD:
+            # One shared sliding window across serverless instances.
+            db.execute("SELECT pg_advisory_xact_lock(hashtextextended(?,3))", (user["sub"],))
+            since = time.time() - 60
+            recent = db.execute("""SELECT count(*),min(l.at) FROM support_log l
+                                JOIN orders o ON o.id=l.order_id WHERE o.customer_id=? AND l.at>?""",
+                                (user["sub"], since)).fetchone()
+            if recent[0] >= 30:
+                raise HTTPException(429, {"code":"RATE_LIMITED","message":"Retry after the indicated interval."},
+                                    headers={"Retry-After": str(max(1,int(recent[1]-since)+1))})
+            db.execute("SELECT id FROM orders WHERE id=? FOR SHARE", (body.order_id,))
         row = orders.authorized(db, user, body.order_id)
         result = ai.ask(body.question, lambda: snapshot(db, body.order_id), lambda: orders.evidence(db, row))
         db.execute("INSERT INTO support_log(order_id,reason,tools,at) VALUES (?,?,?,?)",
@@ -251,6 +292,15 @@ def frame(seq, kind, data, at):
     return f"id: {seq}\nevent: {kind}\ndata: {payload}\n\n"
 
 
+def read_changes(order_id, cursor, check_stale):
+    # Never hold a Neon connection across an SSE client write or a sleep.
+    with database() as db:
+        rows = db.execute("""SELECT * FROM events WHERE order_id=? AND id>? ORDER BY id LIMIT 100""",
+                          (order_id, cursor)).fetchall()
+        data = snapshot(db, order_id) if check_stale and not rows else None
+    return rows, data
+
+
 async def stream(order_id, cursor, initial, expires):
     """A new connection receives a consistent snapshot. Resume replays committed events by ID."""
     heartbeat = time.monotonic()
@@ -258,29 +308,25 @@ async def stream(order_id, cursor, initial, expires):
         yield frame(cursor, "snapshot", initial, time.time())
         if initial["status"] in ("CANCELLED","DELIVERED"):
             return
-    with closing(connect()) as db:
-        stale = bool(initial and initial["stale"])
-        while time.time() < expires:
-            rows = db.execute("""SELECT * FROM events WHERE order_id=? AND id>? ORDER BY id LIMIT 100""",
-                              (order_id, cursor)).fetchall()
-            for row in rows:
-                cursor = row["id"]
-                data = json.loads(row["body"])
-                stale = data["stale"]
-                yield frame(cursor, row["kind"], data, row["at"])
-                heartbeat = time.monotonic()
-                if data["status"] in ("DELIVERED","CANCELLED"):
-                    return
-            if not rows and not stale:
-                data = snapshot(db, order_id)
-                if data["stale"]:
-                    yield frame(cursor, "stale", data, time.time())
-                    stale = True
-            if time.monotonic() - heartbeat >= 10:
-                yield ": heartbeat\n\n"
-                heartbeat = time.monotonic()
-            if len(rows) < 100:
-                await asyncio.sleep(0.2)
+    last = initial
+    while time.time() < expires:
+        check = last and last.get("rider") and time.time() - last["last_seen"] >= 60
+        rows, observed = await asyncio.to_thread(read_changes, order_id, cursor, check)
+        for row in rows:
+            cursor = row["id"]
+            last = json.loads(row["body"])
+            yield frame(cursor, row["kind"], last, row["at"])
+            heartbeat = time.monotonic()
+            if last["status"] in ("DELIVERED","CANCELLED"):
+                return
+        if observed and observed["stale"]:
+            last = observed
+            yield frame(cursor, "stale", observed, time.time())
+        if time.monotonic() - heartbeat >= 10:
+            yield ": heartbeat\n\n"
+            heartbeat = time.monotonic()
+        if len(rows) < 100:
+            await asyncio.sleep(0.25 if CLOUD else 0.2)
 
 
 @app.get("/api/orders/{id}/track", response_class=StreamingResponse, tags=["Tracking"],
