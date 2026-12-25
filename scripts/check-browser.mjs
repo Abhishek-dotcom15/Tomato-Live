@@ -1,4 +1,4 @@
-// Optional local headless Chromium smoke test. Node 20.12 requires --experimental-websocket.
+// Optional headless Chromium smoke test. Node 20.12 requires --experimental-websocket.
 import {spawn} from 'node:child_process';
 import {mkdir, mkdtemp, writeFile} from 'node:fs/promises';
 import {setTimeout as sleep} from 'node:timers/promises';
@@ -6,7 +6,8 @@ import {resolve} from 'node:path';
 import assert from 'node:assert/strict';
 
 const base = new URL(process.argv[2] || 'http://127.0.0.1:8000/');
-assert(['127.0.0.1','localhost'].includes(base.hostname), 'This smoke test uses local synthetic data.');
+assert(['127.0.0.1','localhost'].includes(base.hostname) ||
+  base.origin==='https://tomato-live-backend-lilac.vercel.app', 'Use the demo or a local checkout.');
 await mkdir('reports',{recursive:true});
 const userDir = await mkdtemp(resolve('reports','chrome-'));
 const browser = spawn(process.env.CHROME || (process.platform === 'win32'

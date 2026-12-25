@@ -1,0 +1,158 @@
+{
+  "verdict": "PASS",
+  "finished_utc": "2026-12-21T20:29:33.915750+00:00",
+  "host": "tomato-live-backend-lilac.vercel.app",
+  "settings": {
+    "profile": "eval",
+    "riders": 100,
+    "capacity": 2,
+    "orders": 300,
+    "duration": 120,
+    "drain": 60,
+    "seed": 42,
+    "interval": 5,
+    "poll": 2.0,
+    "accept_delay": 0,
+    "trip": 1,
+    "streams": 3,
+    "neon_audit": true,
+    "connections": 80,
+    "stagger": true,
+    "http2": true
+  },
+  "elapsed_seconds": 122.812,
+  "drain_seconds": 2.812,
+  "at_window_end": {
+    "created": 300,
+    "paid": 300,
+    "ready": 300,
+    "offered": 299,
+    "assigned": 299,
+    "picked_up": 299,
+    "delivered": 292,
+    "outstanding": 8
+  },
+  "at_finish": {
+    "created": 300,
+    "paid": 300,
+    "ready": 300,
+    "offered": 300,
+    "assigned": 300,
+    "picked_up": 300,
+    "delivered": 300,
+    "outstanding": 0
+  },
+  "held_before_release": null,
+  "verified_gets": 300,
+  "observed_peak": 2,
+  "duplicate_probes": 12,
+  "delivered_streams": 3,
+  "http_statuses": {
+    "200": 9964,
+    "201": 300,
+    "409": 12
+  },
+  "timings_ms": {
+    "ACCEPTED": {
+      "n": 300,
+      "p50": 312.0,
+      "p95": 407.0,
+      "max": 547.0
+    },
+    "DELIVERED": {
+      "n": 300,
+      "p50": 343.0,
+      "p95": 484.0,
+      "max": 703.0
+    },
+    "PICKED_UP": {
+      "n": 300,
+      "p50": 313.0,
+      "p95": 422.0,
+      "max": 594.0
+    },
+    "READY": {
+      "n": 300,
+      "p50": 344.0,
+      "p95": 453.0,
+      "max": 688.0
+    },
+    "accept": {
+      "n": 312,
+      "p50": 344.0,
+      "p95": 484.0,
+      "max": 641.0
+    },
+    "actors": {
+      "n": 1,
+      "p50": 453.0,
+      "p95": 453.0,
+      "max": 453.0
+    },
+    "create": {
+      "n": 300,
+      "p50": 297.0,
+      "p95": 406.0,
+      "max": 562.0
+    },
+    "db_offer_to_accept": {
+      "n": 300,
+      "p50": 1666.36,
+      "p95": 2561.78,
+      "max": 2993.49
+    },
+    "db_ready_to_first_offer": {
+      "n": 300,
+      "p50": 110.9,
+      "p95": 2194.46,
+      "max": 5826.02
+    },
+    "payment": {
+      "n": 300,
+      "p50": 313.0,
+      "p95": 406.0,
+      "max": 516.0
+    },
+    "ping": {
+      "n": 2548,
+      "p50": 281.0,
+      "p95": 390.0,
+      "max": 593.0
+    },
+    "poll": {
+      "n": 5315,
+      "p50": 281.0,
+      "p95": 406.0,
+      "max": 1235.0
+    },
+    "ready_ack_to_poll_observation": {
+      "n": 300,
+      "p50": 1829.0,
+      "p95": 3719.0,
+      "max": 7547.0
+    },
+    "sse_wall_clock_lag": {
+      "n": 27,
+      "p50": 275.34,
+      "p95": 406.14,
+      "max": 433.52
+    },
+    "verify": {
+      "n": 300,
+      "p50": 282.0,
+      "p95": 391.0,
+      "max": 500.0
+    }
+  },
+  "db_audit": {
+    "max_held_per_rider": 2,
+    "conversions": 300,
+    "unreleased_slots": 0,
+    "capacity_violations": 0,
+    "duplicate_wins": 0,
+    "expired_accepts": 0,
+    "surge_orders": 0,
+    "two_order_routes": 106
+  },
+  "errors": {}
+}

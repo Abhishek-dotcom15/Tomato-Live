@@ -1,0 +1,16 @@
+{
+  "base_url": "https://tomato-live-backend-lilac.vercel.app",
+  "verdict": "PASS",
+  "checks": [
+    "Unauthenticated home, docs, schema and health",
+    "Concurrent idempotency, role, ownership and unpaid transition guards",
+    "Exact signed bytes, no forged or repeated settlement",
+    "Administrator delay view",
+    "Nearest selection, unattended timeout, handoff and one winner from five concurrent requests",
+    "Both support questions use the assigned order",
+    "Rate limiting, second customer isolation and cancellation",
+    "Two orders expand the radius for one distant rider and share a two-stop route",
+    "Rate window reset, 60-second silence, recovery, delivery and tracking closure"
+  ],
+  "elapsed_after_first_offer": 96.42
+}

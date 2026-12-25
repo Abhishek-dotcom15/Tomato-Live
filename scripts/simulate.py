@@ -17,6 +17,7 @@ import math
 import os
 import random
 import sqlite3
+import sys
 import time
 import uuid
 from pathlib import Path
@@ -160,7 +161,7 @@ class Simulation:
 
     async def generate(self):
         # Reserve a small margin for the final payment and READY response.
-        period = self.a.duration * .98 / self.a.orders
+        period = (self.a.arrival_window or self.a.duration * .98) / self.a.orders
         for i in range(self.a.orders):
             await asyncio.sleep(max(0, period * i - self.elapsed()))
             self.spawn(self.place(i), "order")
@@ -219,10 +220,10 @@ class Simulation:
                  "lng": NEAR["lng"] + radius * math.sin(angle)}
         await self.request("ping", f"riders/{rider['id']}/location", rider, json=point)
 
-    async def move(self, rider, angle, radius):
+    async def move(self, rider, angle, radius, phase):
         tick = 1
         while not self.stop:
-            await asyncio.sleep(max(0, tick * self.a.interval - self.elapsed()))
+            await asyncio.sleep(max(0, tick * self.a.interval - phase - self.elapsed()))
             if self.stop:
                 return
             await self.ping(rider, angle + tick * .08, radius)
@@ -241,12 +242,19 @@ class Simulation:
         if len(riders) != self.a.riders or any(r["capacity"] != self.a.capacity for r in riders):
             raise ValueError("Mismatch in requested rider population")
         fleet = [(r, self.random.uniform(0, 2*math.pi), self.random.uniform(.002, .006)) for r in riders]
-        await asyncio.gather(*(self.ping(*args) for args in fleet))
+        async def start_rider(index, args):
+            if self.a.stagger:
+                await asyncio.sleep(self.a.interval * index / len(fleet))
+            await self.ping(*args)
+            return time.monotonic()
+
+        started = await asyncio.gather(*(start_rider(i, args) for i, args in enumerate(fleet)))
         self.start = time.monotonic()
         self.spawn(self.generate(), "producer")
         for i, args in enumerate(fleet):
             self.spawn(self.poll(i, args[0]), "poll")
-            self.spawn(self.move(*args), "ping")
+            phase = (self.start - started[i]) if self.a.stagger else 0
+            self.spawn(self.move(*args, phase), "ping")
         while self.elapsed() < self.a.duration + self.a.drain:
             if not self.release.is_set() and self.generated and len(self.winners) == self.a.riders * self.a.capacity:
                 if len(self.stages["ready"]) == self.a.orders:
@@ -317,10 +325,11 @@ class Simulation:
         if len(seen) != self.a.orders or result["conversions"] != self.a.orders:
             self.errors["incomplete assignment audit"] += 1
         # The precise server interval excludes HTTP round trips and the poll interval.
-        for ready_at, first_offer_at in db.execute("""
+        status = "(e.body::jsonb->>'status')" if getattr(db,"postgres",False) else "json_extract(e.body,'$.status')"
+        for ready_at, first_offer_at in db.execute(f"""
                 SELECT min(e.at), min(f.issued) FROM events e
                 JOIN orders o ON o.id=e.order_id JOIN offers f ON f.order_id=e.order_id
-                WHERE o.restaurant_id=? AND e.kind='status' AND json_extract(e.body,'$.status')='READY'
+                WHERE o.restaurant_id=? AND e.kind='status' AND {status}='READY'
                 GROUP BY e.order_id
                 """, (self.shop["id"],)):
             self.timing["db_ready_to_first_offer"].append(first_offer_at - ready_at)
@@ -355,6 +364,11 @@ class Simulation:
         ):
             self.errors["did not reach saturation"] += 1
         audit = None
+        if self.a.neon_audit and hasattr(self,"shop"):
+            sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+            from tomato import neon
+            with neon.session() as db:
+                audit = self.audit(db)
         if self.a.db and hasattr(self, "shop"):
             try:
                 db = sqlite3.connect(self.a.db.resolve().as_uri() + "?mode=ro", uri=True)
@@ -389,6 +403,7 @@ def parse_args():
     parser.add_argument("--capacity", type=int, default=2)
     parser.add_argument("--orders", type=int)
     parser.add_argument("--duration", type=float, help="Seconds to schedule the workload")
+    parser.add_argument("--arrival-window", type=float, help="Schedule all creates within the first N seconds")
     parser.add_argument("--drain", type=float, default=60, help="Extra seconds to finish pending work")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--interval", type=float, default=5, help="Movement interval in seconds")
@@ -396,7 +411,12 @@ def parse_args():
     parser.add_argument("--accept-delay", type=float, default=0)
     parser.add_argument("--trip", type=float, default=1, help="Simulated seconds from pickup to delivery")
     parser.add_argument("--streams", type=int, default=3, help="Sample this many SSE streams")
-    parser.add_argument("--db", type=Path, help="Read-only SQLite audit on the server host")
+    backend = parser.add_mutually_exclusive_group()
+    backend.add_argument("--db", type=Path, help="Read-only SQLite audit on the server host")
+    backend.add_argument("--neon-audit", action="store_true", help="Read-only history audit using DATABASE_URL")
+    parser.add_argument("--connections", type=int, default=12, help="HTTP concurrency excluding sampled streams")
+    parser.add_argument("--stagger", action="store_true", help="Start riders over one interval, preserving ping cadence")
+    parser.add_argument("--http2", action="store_true", help="Use multiplexed requests to a remote HTTPS host")
     parser.add_argument("--report", type=Path, help="Output JSON, defaults to reports/simulation-PROFILE.json")
     a = parser.parse_args()
     orders, duration = PROFILES[a.profile]
@@ -410,6 +430,12 @@ def parse_args():
         parser.error("Set PAYMENT_WEBHOOK_SECRET in the environment.")
     if a.db and not a.db.is_file():
         parser.error("--db must be an existing database")
+    if a.neon_audit and not os.getenv("DATABASE_URL"):
+        parser.error("Set DATABASE_URL for --neon-audit")
+    if not 1 <= a.connections <= 120:
+        parser.error("Choose between 1 and 120 connections")
+    if a.arrival_window is not None and not 0 < a.arrival_window <= a.duration:
+        parser.error("Arrival window must be positive and no longer than the run")
     if a.report.suffix.lower() != ".json":
         parser.error("--report must name a JSON file")
     if any(isinstance(v, float) and not math.isfinite(v) for v in vars(a).values()):
@@ -425,8 +451,8 @@ def parse_args():
 
 async def main():
     a = parse_args()
-    limits = httpx.Limits(max_connections=12 + a.streams, max_keepalive_connections=12 + a.streams)
-    async with httpx.AsyncClient(base_url=a.base_url.rstrip("/"), timeout=20, limits=limits,
+    limits = httpx.Limits(max_connections=a.connections + a.streams, max_keepalive_connections=a.connections + a.streams)
+    async with httpx.AsyncClient(base_url=a.base_url.rstrip("/"), timeout=20, limits=limits, http2=a.http2,
                                  trust_env=False) as client:
         sim = Simulation(a, client)
         try:
