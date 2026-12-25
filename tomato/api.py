@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager, closing, contextmanager
 import json
 from pathlib import Path
 import os
+from queue import Queue
 import sqlite3
 import threading
 import time
@@ -22,10 +23,17 @@ async def lifespan(app):
     auth.validate_settings()
     initialize()
     stop = threading.Event()
-    workers = [threading.Thread(target=dispatch.run, args=(stop,), daemon=True, name=f"dispatch-{i}")
-               for i in range(int(os.getenv("WORKERS", "2")))]
-    if not 1 <= len(workers) <= 8:
+    count = int(os.getenv("WORKERS", "2"))
+    if not 1 <= count <= 8:
         raise ValueError("Use between one and eight worker loops.")
+    workers = [threading.Thread(target=dispatch.run, args=(stop,), daemon=True, name=f"dispatch-{i}")
+               for i in range(count)]
+    # Keep one exclusive API writer and a bounded set of readers. Each worker
+    # still has its own DB connection and competes for the real database lock.
+    app.state.readers, app.state.writers = Queue(), Queue()
+    for _ in range(6):
+        app.state.readers.put(connect(pooled=True))
+    app.state.writers.put(connect(pooled=True))
     app.state.workers = workers
     for worker in workers:
         worker.start()
@@ -35,6 +43,9 @@ async def lifespan(app):
         stop.set()
         for worker in workers:
             worker.join(timeout=10)
+        for pool in (app.state.readers, app.state.writers):
+            while not pool.empty():
+                pool.get_nowait().close()
 
 
 app = FastAPI(title="Tomato Live", version="1.0.0", lifespan=lifespan,
@@ -72,30 +83,49 @@ async def general_error(request, exc):
     return error(500, dict(code="INTERNAL_ERROR", message="Unexpected server error."))
 
 
-@app.middleware("http")
-async def validate_body(request: Request, call_next):
-    if request.method == "POST":
-        size = request.headers.get("content-length", "0")
-        if not size.isdecimal() or len(size) > 9 or int(size) > 65536:
-            return error(413, dict(code="BODY_TOO_LARGE", message="Maximum body size is 64 KiB."))
-        if request.url.path == "/api/payments/webhook":
-            try:
-                auth.limit(("provider", "webhook"), 3000)
-                auth.verify_signature(await request.body(), request.headers.get("x-signature"))
-            except HTTPException as exc:
-                return await http_error(request, exc)
-    return await call_next(request)
+class BodyLimit:
+    """Bound bytes for both normal and chunked HTTP requests, without buffering SSE."""
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] != "POST":
+            return await self.app(scope, receive, send)
+        size = 0
+
+        async def bounded():
+            nonlocal size
+            message = await receive()
+            size += len(message.get("body", b""))
+            if size > 65536:
+                fail(413, "BODY_TOO_LARGE", "Maximum body size is 64 KiB.")
+            return message
+
+        await self.app(scope, bounded, send)
+
+
+app.add_middleware(BodyLimit)
+
+
+async def signed_request(request: Request, signature: str = Header(alias="X-Signature")):
+    auth.limit(("provider", "webhook"), 3000)
+    auth.verify_signature(await request.body(), signature)
 
 
 @contextmanager
 def database(mutate=False):
-    with closing(connect()) as db:
+    pool = app.state.writers if mutate else app.state.readers
+    db = pool.get()
+    try:
         if mutate:
             with write(db):
                 yield db
         else:
             db.execute("BEGIN")
             yield db
+    finally:
+        db.rollback()
+        pool.put(db)
 
 
 @app.get("/", include_in_schema=False)
@@ -151,8 +181,8 @@ def status(id: str, body: m.Transition, user=Depends(auth.actor)):
         return orders.transition(db, user, id, body.status)
 
 
-@app.post("/api/payments/webhook", tags=["Orders"])
-def payment(body: m.Payment, signature: str = Header(alias="X-Signature")):
+@app.post("/api/payments/webhook", tags=["Orders"], dependencies=[Depends(signed_request)])
+def payment(body: m.Payment):
     """t=unix_seconds,v1=hex HMAC-SHA256 over timestamp + period + unchanged raw JSON. Window ±300s."""
     with database(True) as db:
         return orders.pay(db, body)

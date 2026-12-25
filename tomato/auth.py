@@ -50,7 +50,7 @@ def limit(key, budget, seconds=60):
         hits.append(now)
 
 
-def actor(request: Request, token: HTTPAuthorizationCredentials | None = Depends(security)):
+async def actor(request: Request, token: HTTPAuthorizationCredentials | None = Depends(security)):
     if token is None:
         fail(401, "NO_TOKEN", "Send an Authorization Bearer token.")
     try:

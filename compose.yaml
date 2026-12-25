@@ -1,0 +1,19 @@
+services:
+  tomato:
+    build: .
+    init: true
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${PORT:-8000}:8000"
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?run python init_demo.py first}
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:?supply the evaluator payment fixture}
+      ENABLE_EVAL_ACTORS: ${ENABLE_EVAL_ACTORS:-false}
+      SURGE_ENABLED: ${SURGE_ENABLED:-true}
+      BATCH_ENABLED: ${BATCH_ENABLED:-true}
+      DISPATCH_RADIUS_M: ${DISPATCH_RADIUS_M:-5000}
+      WORKERS: ${WORKERS:-2}
+    volumes:
+      - orders:/data
+volumes:
+  orders: {}

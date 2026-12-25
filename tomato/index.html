@@ -1,0 +1,553 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#fcfbf7">
+<title>Tomato Live · Delivery tracker</title>
+<style>
+  :root { --ink:#23231e; --muted:#6d6d63; --hair:#e6e4dc; --red:#df3825; --green:#136846; --paper:#fcfbf7 }
+  * { box-sizing:border-box }
+  body { margin:0; font:15px/1.45 "Segoe UI",system-ui,sans-serif; color:var(--ink); background:var(--paper) }
+  button, input { font:inherit }
+  button, a { -webkit-tap-highlight-color:transparent; transition:background .18s, color .18s }
+  button { color:inherit; cursor:pointer; border:0; background:none }
+  button:disabled, input:disabled { cursor:default; opacity:.64 }
+  button:focus-visible, a:focus-visible, input:focus-visible { outline:3px solid #156eaf; outline-offset:3px }
+  svg { display:block; flex-shrink:0 }
+  .icon { width:19px; height:19px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round }
+  h1,h2,p,ol,dl,dd { margin:0 }
+  h1 { font-size:clamp(32px,4vw,46px); font-weight:730; line-height:1.1; letter-spacing:-.053em }
+  h2 { font-size:20px; letter-spacing:-.035em; line-height:1.2 }
+  .wrap { width:min(1170px,92vw); margin:auto }
+  .row { display:flex; align-items:center; gap:10px }
+  .between { justify-content:space-between }
+  header { border-bottom:1px solid var(--hair) }
+  header .wrap { min-height:77px }
+  .brand { font-size:24px; font-weight:800; letter-spacing:-.055em; gap:6px }
+  .brand span { color:var(--red) }
+  .docs { display:inline-flex; align-items:center; gap:7px; color:var(--ink); font-size:14px; font-weight:600; text-decoration:none; padding:8px 0 }
+  .docs:hover { color:var(--red) }
+  .docs .icon { width:16px }
+  .intro { margin:35px 0 27px; gap:22px }
+  .intro p { margin-top:9px; color:var(--muted) }
+  .primary { padding:14px 23px; font-weight:650; color:white; background:var(--red); border-radius:12px; box-shadow:0 3px 5px #c033181b; justify-content:center; white-space:nowrap }
+  .primary:hover:enabled, .send:hover:enabled { background:#bd2919 }
+  .primary:disabled { opacity:1; color:#a32f20; background:#ffebe3; box-shadow:none }
+  .primary:disabled svg { animation:spin 1.2s linear infinite }
+  @keyframes spin { to { transform:rotate(360deg) } }
+  [hidden] { display:none!important }
+  #error { background:#fce9e1; color:#8b2a1f; border-radius:10px; padding:15px 20px; margin-bottom:20px }
+  .board { display:grid; grid-template-columns:minmax(0,2.1fr) minmax(305px,1fr); gap:21px }
+  .card { border-radius:21px; background:white; border:1px solid var(--hair); overflow:hidden; box-shadow:0 3px 8px #2c231304 }
+  .tracking { display:flex; flex-direction:column }
+  .map { background:#edece3; position:relative; overflow:hidden; flex:1; min-height:335px; display:grid; place-items:center }
+  .map>svg { width:100%; height:100%; position:absolute; overflow:visible }
+  .pin { filter:drop-shadow(0 3px 3px #29230d36) }
+  .city, .connection { display:flex; align-items:center; gap:7px; font-size:13px; font-weight:610; background:white; border-radius:30px; padding:8px 13px; position:absolute; top:19px; box-shadow:0 1px 6px #75684a19 }
+  .city { left:18px }
+  .city svg { width:16px; height:16px }
+  .connection { right:18px; color:var(--muted) }
+  .connection:before { content:""; width:7px; height:7px; background:currentColor; border-radius:50% }
+  .connection[data-state="live"], .connection[data-state="done"] { color:var(--green) }
+  .connection[data-state="live"]:before { box-shadow:0 0 0 4px #21885b1a }
+  .connection[data-state="waiting"] { color:#975923 }
+  #driver { transition:transform 1.25s linear }
+  .facts { display:grid; grid-template-columns:1fr 1.2fr .85fr; padding:23px 6px }
+  .facts div { min-width:0; padding:0 clamp(12px,2vw,27px) }
+  .facts div+div { border-left:1px solid var(--hair) }
+  dt { color:var(--muted); font-size:13px }
+  dd { margin-top:3px; font-weight:675; font-size:clamp(17px,1.6vw,20px); letter-spacing:-.028em; font-variant-numeric:tabular-nums }
+  .history { display:flex; flex-direction:column; padding:25px 26px 20px }
+  .order { margin-top:7px; color:var(--muted); font-size:13px; overflow-wrap:anywhere }
+  .history ol { list-style:none; padding:0; display:flex; flex-direction:column; justify-content:space-between; margin:24px 0; flex:1 }
+  .history li { position:relative; display:flex; align-items:flex-start; gap:13px; color:#77776d; font-size:14px; line-height:23px; font-weight:500 }
+  .history li:not(:last-child) { padding-bottom:17px; flex:1 }
+  .history li:not(:last-child):after { content:""; width:1px; position:absolute; top:21px; left:10px; bottom:0; background:#e3e2db }
+  .history li.done:not(:last-child):after { background:#b9d7c7 }
+  .history li:before { content:""; border-radius:50%; height:19px; width:19px; border:1px solid #d6d6cb; flex-shrink:0; background:white }
+  .history li.done { color:var(--ink) }
+  .history li.done:before { background:var(--green); border-color:var(--green); content:"✓"; text-align:center; color:white; font-size:12px; font-weight:700; line-height:19px }
+  .history li.current { color:#c12c1b; font-weight:680 }
+  .history li.current:before { background:var(--red); border-color:var(--red); box-shadow:inset 0 0 0 4px white }
+  time { margin-left:auto; font-size:12px; color:var(--muted); font-weight:500; font-variant-numeric:tabular-nums }
+  .receipt { font-size:14px; color:var(--muted); padding-top:16px; border-top:1px solid var(--hair) }
+  .receipt strong { color:var(--ink); font-size:16px }
+  .support { margin-top:21px; padding:23px 27px; display:grid; grid-template-columns:1fr 1.35fr; gap:22px; align-items:center }
+  .support svg { color:var(--red); width:23px; height:23px }
+  .hint { font-size:14px; color:var(--muted); margin-top:7px }
+  .choices { gap:9px; flex-wrap:wrap; margin-bottom:11px }
+  .choices button { font-weight:560; font-size:13px; padding:7px 12px; border-radius:24px; border:1px solid #e0ded5 }
+  .choices button:hover:enabled { background:#fff2ed; border-color:#f6b7a4 }
+  .field { display:flex; align-items:center; padding:5px 6px 5px 14px; background:var(--paper); border-radius:11px; border:1px solid #e0ded5 }
+  input { min-width:0; width:100%; background:none; border:0; color:inherit; font-size:15px; padding:5px 0 }
+  .send { width:36px; height:36px; flex-shrink:0; border-radius:9px; background:var(--ink); display:grid; place-items:center }
+  .send .icon { color:white; width:19px }
+  #reply { grid-column:1/-1; border-top:1px solid var(--hair); padding-top:18px; overflow-wrap:anywhere }
+  #trace { font-size:12px; color:var(--muted); display:block; margin-top:8px }
+  footer { color:var(--muted); margin:18px 0 36px; font-size:13px; text-align:center }
+  @media (max-width:950px) {
+    .board { gap:15px }
+    .history { padding:22px 18px 16px }
+    .map { min-height:300px }
+    .facts dd { font-size:16px }
+    .facts dt { font-size:12px }
+    .facts div { padding:0 10px }
+    .support { grid-template-columns:1fr 1.5fr }
+    .intro p { max-width:42ch }
+  }
+  @media (max-width:790px) {
+    header .wrap { min-height:65px }
+    .board, .support { grid-template-columns:1fr }
+    .intro { margin:26px 0 21px }
+    .history { padding:22px }
+    .history ol { margin:18px 0 }
+    .history li:not(:last-child) { padding-bottom:12px }
+    .map { aspect-ratio:780/420; min-height:235px; flex:none }
+    .map>svg { height:auto }
+    .support { padding:22px; margin-top:15px; gap:17px }
+  }
+  @media (max-width:550px) {
+    .intro { align-items:stretch; flex-direction:column; gap:17px }
+    .intro p { font-size:14px }
+    .primary { padding:13px 18px }
+    .map { min-height:208px }
+    .connection,.city { top:11px; font-size:11px; padding:5px 10px }
+    .connection { right:11px }
+    .city { left:11px }
+    .facts { padding:16px 3px }
+    .facts dd { font-size:14px }
+    .facts dt { font-size:11px }
+    .choices { gap:5px }
+    .choices button { font-size:12px; padding:7px 9px }
+    input { font-size:16px }
+    .brand { font-size:21px }
+  }
+  @media (prefers-reduced-motion:reduce) {
+    * { animation:none!important; transition:none!important }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap row between">
+    <div class="brand row">
+      <svg width="45" height="42" viewBox="0 0 50 45" aria-hidden="true">
+        <path fill="#e83824" d="M12 14Q18 9 25 12C36 7 49 14 46 28C43 42 21 47 12 35C9 31 8 27 8 24H3C0 24 0 20 3 20H12C15 20 15 17 12 17H7C4 17 5 14 7 14Z"/>
+        <path fill="#245a39" d="M23 10Q19 6 15 6Q22 4 26 7Q27 2 32 1L29 8Q36 5 40 9Q34 9 31 12L35 16L27 13L22 17L23 13L16 11Z"/>
+        <path d="M15 28Q16 33 21 35" fill="none" stroke="white" stroke-width="3" stroke-linecap="round"/>
+      </svg>
+      <div>Tomato <span>Live</span></div>
+    </div>
+    <a class="docs" href="/docs" target="_blank" rel="noopener">API docs
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg>
+    </a>
+  </div>
+</header>
+<main class="wrap">
+  <div class="intro row between">
+    <div>
+      <h1>Delivery tracker</h1>
+      <p>Follow a sample order from checkout to the doorstep.</p>
+    </div>
+    <button id="start" class="primary row" type="button">
+      <svg width="16" height="16" viewBox="0 0 18 18" aria-hidden="true"><path id="play" fill="currentColor" d="M3 2Q3 0 5 1L16 8Q17 9 16 10L5 17Q3 18 3 16Z"/></svg>
+      <span>Run demo order</span>
+    </button>
+  </div>
+  <p role="alert" id="error" hidden></p>
+  <div class="board">
+    <section class="tracking card" aria-label="Delivery route">
+      <div class="map">
+        <svg viewBox="0 0 780 400" role="img" aria-labelledby="mapTitle" xmlns="http://www.w3.org/2000/svg">
+          <title id="mapTitle">Schematic route from the restaurant to the customer in Bengaluru</title>
+          <defs>
+            <pattern id="blocks" width="112" height="92" patternUnits="userSpaceOnUse">
+              <rect width="112" height="92" fill="#edebe1"/>
+              <path d="M0 0H112V92H0ZM0 43H112M47 0V43M66 43V92" stroke="#fffdf8" stroke-width="5" fill="none"/>
+              <path d="M11 10h21v8H19v13h-8zM83 53h20v26H94V62H83zM11 55h29v7H11zM67 13h33v19H67z" fill="#e7e4d7"/>
+            </pattern>
+            <pattern id="trees" width="49" height="45" patternUnits="userSpaceOnUse">
+              <circle cx="20" cy="13" r="8" fill="#c8dcb5"/>
+              <circle cx="29" cy="19" r="6" fill="#c3d9ae"/>
+              <circle cx="5" cy="34" r="4" fill="#cadaaf"/>
+            </pattern>
+            <path id="park" d="M-60 86 142 11 177 86 247 111 234 151 172 178 27 229-44 196Z"/>
+            <path id="park2" d="M480 234 556 202 603 231 570 295 491 319 453 282Z"/>
+            <path id="roads" d="M-20 59 166 130 241 108 416 126 650 38 815 30M-40 336 302 212 357 248 596 159 728 201 813 170M-10 189 88 224 278 422M46 -60 100 100 280 37 511 -48M208 -35 251 95 302 212 385 442M341 -54 416 126 478 287 600 418M625 -28 598 99 629 117 711 256 815 328M298 426 361 329 541 265 596 159 625 117 762 70 817 97M208 420 216 306 212 246 169 126M-30 393 151 331 216 306 357 248M506 93 545 121 598 99M484 150 553 346M369 394 500 351 593 360 676 329 731 288 810 269M159 7 197 92M523 1 601 35 670 53 804 23M28 232 181 177 245 156 302 212"/>
+            <path id="itinerary" d="M212 246 302 212 357 248 449 214 416 126 506 93 545 121 598 99 625 117"/>
+            <path id="pin" d="M-26 -32A26 26 0 1 1 26 -32Q26 -16 0 3Q-26 -16 -26 -32Z" stroke="#fff" stroke-width="3"/>
+          </defs>
+          <rect width="780" height="400" fill="#edece3"/>
+          <g transform="rotate(-20 390 200)"><rect x="-180" y="-220" width="1140" height="840" fill="url(#blocks)"/></g>
+          <path d="M573 -29 620 2 542 39 504 -15ZM268 355 320 335 342 390 301 423 282 410ZM673 120 757 90 772 146 715 175Z" fill="#d6e5c7"/>
+          <use href="#park" fill="#d3e5c3"/><use href="#park" fill="url(#trees)"/>
+          <use href="#park2" fill="#d3e5c3"/><use href="#park2" fill="url(#trees)"/>
+          <path d="M635 419Q591 382 600 323T620 227Q639 204 662 229T715 250Q766 247 803 211L811 434Z" fill="#d1e2c2"/>
+          <path d="M686 428Q600 357 625 321T634 259Q632 224 654 251T721 268Q768 270 797 240V435Z" fill="#b3dce1"/>
+          <path d="M0 157 149 108 167 53M112 199 141 148 206 135M475 293 542 227 587 245" stroke="#f5f8e9" stroke-width="4" fill="none"/>
+          <g stroke-linecap="round" stroke-linejoin="round" fill="none">
+            <use href="#roads" stroke="#e1dfd3" stroke-width="15"/>
+            <use href="#roads" stroke="#fffef9" stroke-width="12"/>
+            <path d="M-10 17Q111 80 241 70T483 20M-25 388Q91 358 147 370T376 344L582 273Q713 212 800 220" stroke="#fffcf2" stroke-width="17"/>
+            <path d="M-10 17Q111 80 241 70T483 20M-25 388Q91 358 147 370T376 344L582 273Q713 212 800 220" stroke="#f8e4b9" stroke-width="10"/>
+          </g>
+          <g font-family="Segoe UI, sans-serif" font-size="13" font-weight="600" letter-spacing="1" text-anchor="middle" fill="#918f85">
+            <text x="338" y="82" transform="rotate(6 338 82)">M.G. ROAD</text>
+            <text x="273" y="332" transform="rotate(-21 273 332)">RESIDENCY RD</text>
+            <text x="513" y="270" fill="#68845b">PARK</text>
+            <text x="119" y="144" fill="#68845b">CUBBON PARK</text>
+            <text x="707" y="340" fill="#508994">LAKE</text>
+          </g>
+          <g stroke-linejoin="round" stroke-linecap="round" fill="none">
+            <use href="#itinerary" stroke="white" stroke-width="12"/>
+            <use href="#itinerary" stroke="#ec4a34" stroke-width="7"/>
+            <path id="approach" d="M110 323 151 331 216 306 212 246" fill="none" stroke-dasharray="4 8" stroke-width="5" stroke="#484b42" opacity="0"/>
+          </g>
+          <g class="pin" transform="translate(212 246)">
+            <use href="#pin" fill="#e93d27"/>
+            <path d="M-11-25V-34M11-25V-34M-9-25H9M-4-25V-31H2V-25M-14-35L-10-43H10L14-35Q10-29 7-35Q3-29 0-35Q-3-29-7-35Q-10-29-14-35Z" fill="none" stroke="white" stroke-linejoin="round" stroke-width="2.4" stroke-linecap="round"/>
+          </g>
+          <g class="pin" transform="translate(625 117)">
+            <use href="#pin" fill="#282923"/>
+            <path d="M-13-33 0-44 13-33M-10-35V-22H-3V-30H3V-22H10V-35" fill="none" stroke="white" stroke-linejoin="round" stroke-width="2.5" stroke-linecap="round"/>
+          </g>
+          <g font-family="Segoe UI, sans-serif" font-weight="650" font-size="16" fill="#292b25" text-anchor="middle">
+            <rect x="82" y="194" width="100" height="32" rx="10" fill="white"/><text x="132" y="216">Pickup</text>
+            <rect x="650" y="114" width="106" height="32" rx="10" fill="white"/><text x="703" y="136">Drop-off</text>
+          </g>
+          <g id="driver" opacity="0" style="transform:translate(110px,323px)">
+            <circle r="33" fill="#ed4226" opacity=".15"/>
+            <circle class="pin" r="23" fill="#faf8ed" stroke="#e93d27" stroke-width="4"/>
+            <g fill="none" stroke="#282923" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="-9" cy="7" r="4"/><circle cx="10" cy="7" r="4"/>
+              <path d="M-9 3H-1L4 7 8-5H4M7-5 10 3M-12 0H-5M-12-3V-9H-5V-3ZM-1 3 1-4H6"/>
+            </g>
+          </g>
+        </svg>
+        <div class="city"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 10c0 6-7.5 12-7.5 12s-7.5-6-7.5-12a7.5 7.5 0 1 1 15 0Z"/><circle cx="12" cy="10" r="2.5"/></svg>Bengaluru</div>
+        <div id="connection" class="connection" aria-live="polite">Route preview</div>
+      </div>
+      <dl class="facts">
+        <div><dt>Delivery ETA</dt><dd id="eta">—</dd></div>
+        <div><dt>Rider</dt><dd id="rider">Unassigned</dd></div>
+        <div><dt>Live events</dt><dd id="count">0</dd></div>
+      </dl>
+    </section>
+    <section class="history card" aria-labelledby="orderTitle">
+      <h2 id="orderTitle">Order progress</h2>
+      <p id="reference" class="order">Waiting for a demo order</p>
+      <ol id="timeline">
+        <li>Order placed</li>
+        <li>Payment verified</li>
+        <li>Restaurant accepted</li>
+        <li>Ready for pickup</li>
+        <li>Rider assigned</li>
+        <li>Out for delivery</li>
+        <li>Delivered</li>
+      </ol>
+      <p class="receipt row between"><span>1 × Meal</span><strong id="total">₹129</strong></p>
+    </section>
+  </div>
+  <section class="support card" aria-labelledby="supportTitle">
+    <div>
+      <h2 class="row" id="supportTitle">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-8l-6 4v-5a3 3 0 0 1-1-2V6a3 3 0 0 1 3-3Z"/><path d="M7 9h10M7 13h6"/></svg>
+        Ask about this order
+      </h2>
+      <p id="hint" class="hint">Start a demo to ask the support assistant.</p>
+    </div>
+    <form id="questions">
+      <div class="choices row">
+        <button type="button" disabled>Where is my order?</button>
+        <button type="button" disabled>Why is it late?</button>
+      </div>
+      <div class="field">
+        <input id="question" required maxlength="600" aria-label="Your order question" placeholder="Ask a question…" disabled>
+        <button type="submit" class="send" aria-label="Send question" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4M5 11l7-7 7 7"/></svg></button>
+      </div>
+    </form>
+    <div id="reply" aria-live="polite" hidden><p id="answer"></p><code id="trace"></code></div>
+  </section>
+  <footer>Simulated route and payment · No real purchase · Accelerated delivery</footer>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+const start = $("start");
+const steps = Array.from($("timeline").children);
+const controls = Array.from($("questions").elements);
+const pickup = {lat:12.9716, lng:77.5946};
+const destination = {lat:12.974, lng:77.599};
+const approach = [[110,323], [151,331], [216,306], [212,246]];
+const route = [[302,212], [357,248], [449,214], [416,126], [506,93], [545,121], [598,99], [625,117]];
+const dx = (destination.lng - pickup.lng) / (625 - 212);
+const dy = (destination.lat - pickup.lat) / (246 - 117);
+let active;
+
+// Coordinates sent by the simulated rider. The marker itself uses the API response.
+function coordinates([x, y]) {
+  return {lat:pickup.lat + (246 - y) * dy, lng:pickup.lng + (x - 212) * dx};
+}
+
+async function api(path, token, payload, extra = {}) {
+  const headers = {...extra};
+  if (token) headers.Authorization = "Bearer " + token;
+  const post = payload !== undefined;
+  if (post) headers["Content-Type"] = "application/json";
+  const response = await fetch("/api" + path, {
+    method:post ? "POST" : "GET", headers,
+    body:typeof payload === "string" ? payload : JSON.stringify(payload),
+    signal:AbortSignal.timeout(12000)
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    if (data.error?.code === "DISABLED") {
+      throw new Error("Demo actors are disabled on this server. The API documentation remains available.");
+    }
+    throw new Error(data.error?.message || "Request failed (" + response.status + ").");
+  }
+  return data;
+}
+
+async function pay(order) {
+  // Public contest fixture, valid only for synthetic payments in this demo.
+  const raw = JSON.stringify({id:crypto.randomUUID(), type:"payment.succeeded",
+    data:{order_id:order.id, amount:order.total}});
+  const enc = new TextEncoder();
+  const t = Math.floor(Date.now() / 1000);
+  const key = await crypto.subtle.importKey("raw", enc.encode("whsec_aiopen_r2_test"),
+    {name:"HMAC", hash:"SHA-256"}, false, ["sign"]);
+  const bytes = await crypto.subtle.sign("HMAC", key, enc.encode(t + "." + raw));
+  const hex = Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2,"0")).join("");
+  return api("/payments/webhook", null, raw, {"X-Signature":"t=" + t + ",v1=" + hex});
+}
+
+function connection(text, state) {
+  if ($("connection").textContent === text) return;
+  $("connection").textContent = text;
+  $("connection").dataset.state = state;
+}
+
+function render(run, order) {
+  if (active !== run || order.id !== run.id) return;
+  const terminal = order.status === "DELIVERED";
+  const current = {PLACED:order.paid ? 1 : 0, ACCEPTED:2, READY:order.rider_id ? 4 : 3,
+    PICKED_UP:5, DELIVERED:6}[order.status];
+  if (current === undefined || current < run.step) return;
+  run.step = current;
+  steps.forEach((li, i) => {
+    li.className = i < current || terminal ? "done" : i === current ? "current" : "";
+    if (i === current) li.setAttribute("aria-current","step");
+    else li.removeAttribute("aria-current");
+    if (i === current && !li.querySelector("time")) {
+      const time = document.createElement("time");
+      const instant = new Date(order.event_at ? order.event_at * 1000 : Date.now());
+      time.dateTime = instant.toISOString();
+      time.textContent = instant.toLocaleTimeString("en-GB");
+      li.append(time);
+    }
+  });
+  $("eta").textContent = terminal ? "Delivered" : order.eta_seconds == null || order.stale
+    ? "—" : order.eta_seconds < 60 ? "< 1 min" : Math.ceil(order.eta_seconds / 60) + " min";
+  $("rider").textContent = terminal ? "Trip complete" : order.stale ? "Signal lost" :
+    order.status === "PICKED_UP" ? "En route" : order.rider_id ? "To pickup" : "Unassigned";
+  $("approach").setAttribute("opacity", current === 4 ? "1" : "0");
+  const visible = order.rider && !order.stale && !terminal;
+  $("driver").setAttribute("opacity", visible ? "1" : "0");
+  if (visible) {
+    const x = 212 + (order.rider.lng - pickup.lng) / dx;
+    const y = 246 - (order.rider.lat - pickup.lat) / dy;
+    $("driver").style.transform = "translate(" + x + "px," + y + "px)";
+  }
+}
+
+// EventSource has no bearer-header option. Decode SSE across arbitrary chunk boundaries.
+async function track(run) {
+  const response = await fetch("/api" + run.path + "/track", {
+    headers:{Authorization:"Bearer " + run.customer.token, Accept:"text/event-stream"},
+    signal:run.stream.signal
+  });
+  if (!response.ok || !response.body) throw new Error("Stream unavailable");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let pending = "";
+  while (active === run && !run.stream.signal.aborted) {
+    const {done,value} = await reader.read();
+    if (done) break;
+    pending += decoder.decode(value, {stream:true});
+    const frames = pending.split(/\r?\n\r?\n/);
+    pending = frames.pop();
+    for (const frame of frames) {
+      const line = frame.split(/\r?\n/).find(item => item.startsWith("data:"));
+      if (!line || active !== run || run.stream.signal.aborted) continue;
+      const order = JSON.parse(line.slice(5));
+      if (order.id !== run.id) continue;
+      run.received = Date.now();
+      $("count").textContent = ++run.count;
+      connection("Live · SSE", "live");
+      render(run, order);
+    }
+  }
+}
+
+function follow(run) {
+  track(run).catch(() => { run.received = 0; });
+  run.timer = setInterval(async () => {
+    if (run.fetching || Date.now() - run.received < 3500 || run.step === 6) return;
+    run.stream.abort();
+    connection("API polling", "waiting");
+    run.fetching = true;
+    try {
+      const current = await api(run.path, run.customer.token);
+      if (!run.ended) render(run, current);
+    } catch {
+      if (!run.ended) connection("Reconnecting", "waiting");
+    } finally { run.fetching = false; }
+  }, 800);
+}
+
+function setButton(busy, label) {
+  start.disabled = busy;
+  start.querySelector("span").textContent = label;
+  $("play").setAttribute("d", busy
+    ? "M9 1A8 8 0 1 0 17 9H14A5 5 0 1 1 9 4Z"
+    : "M3 2Q3 0 5 1L16 8Q17 9 16 10L5 17Q3 18 3 16Z");
+}
+
+function reset() {
+  const run = {stream:new AbortController(), count:0, step:-1};
+  active = run;
+  steps.forEach(li => {
+    li.className = "";
+    li.removeAttribute("aria-current");
+    li.querySelector("time")?.remove();
+  });
+  setButton(true, "Starting demo");
+  connection("Connecting", "waiting");
+  controls.forEach(el => el.disabled = true);
+  $("question").value = "";
+  $("error").hidden = $("reply").hidden = true;
+  $("reference").textContent = "Creating demo order…";
+  $("reference").removeAttribute("title");
+  $("hint").textContent = "Order support will be available after checkout.";
+  $("driver").setAttribute("opacity", "0");
+  $("driver").style.transform = "translate(110px,323px)";
+  $("approach").setAttribute("opacity", "0");
+  $("rider").textContent = "Unassigned";
+  $("eta").textContent = "—";
+  $("count").textContent = "0";
+  return run;
+}
+
+async function simulate(run) {
+  if (!window.crypto?.subtle || !crypto.randomUUID) {
+    throw new Error("Open this page over HTTPS or localhost to sign the demo payment.");
+  }
+  const actors = await api("/eval/actors", null, {
+    riders:1, restaurants:1, customers:1, near:pickup, rider_capacity:2
+  });
+  const [rider] = actors.riders, [restaurant] = actors.restaurants, [customer] = actors.customers;
+  const base = "/riders/" + rider.id;
+  const ping = point => api(base + "/location", rider.token, coordinates(point));
+  await ping(approach[0]);
+  const order = await api("/orders", customer.token, {
+    restaurant_id:restaurant.id, items:[{sku:"meal", quantity:1}], dropoff:destination
+  }, {"Idempotency-Key":crypto.randomUUID()});
+  Object.assign(run, {id:order.id, path:"/orders/" + order.id, customer, received:Date.now()});
+  $("reference").textContent = "Order #" + order.id.slice(0,8).toUpperCase();
+  $("reference").title = order.id;
+  $("total").textContent = "₹" + order.total / 100;
+  $("hint").textContent = "Answers use the latest records for this order.";
+  controls.forEach(el => el.disabled = false);
+  render(run, order);
+  follow(run);
+  setButton(true, "Processing order");
+  const status = (actor, status) => api(run.path + "/status", actor.token, {status});
+  await wait(1000);
+  await pay(order);
+  await wait(1100);
+  await status(restaurant, "ACCEPTED");
+  await wait(1500);
+  await status(restaurant, "READY");
+  setButton(true, "Finding rider");
+  let offer;
+  for (let i = 0; i < 36 && !offer; i++) {
+    await wait(350);
+    const inbox = await api(base + "/offers", rider.token);
+    offer = inbox.offers.find(item => item.order_id === order.id);
+  }
+  if (!offer) throw new Error("No dispatch offer arrived. Check the worker on /health and try again.");
+  await wait(650);
+  await api(base + "/offers/" + offer.offer_id + "/accept", rider.token, {});
+  setButton(true, "Collecting order");
+  for (const point of approach.slice(1)) {
+    await wait(1550);
+    await ping(point);
+  }
+  await wait(1400);
+  await status(rider, "PICKED_UP");
+  setButton(true, "Out for delivery");
+  for (const point of route) {
+    await wait(1550);
+    await ping(point);
+  }
+  await wait(1500);
+  const delivered = await status(rider, "DELIVERED");
+  await wait(450);
+  render(run, delivered);
+}
+
+start.addEventListener("click", async () => {
+  const run = reset();
+  try {
+    await simulate(run);
+    connection("Delivered", "done");
+    setButton(false, "Run another order");
+  } catch (error) {
+    connection("Demo stopped", "waiting");
+    $("error").textContent = error.message;
+    $("error").hidden = false;
+    if (!run.id) {
+      $("reference").textContent = "No order created";
+      $("hint").textContent = "Start a demo to ask the support assistant.";
+    }
+    setButton(false, "Try again");
+  } finally {
+    run.ended = true;
+    clearInterval(run.timer);
+    run.stream.abort();
+  }
+});
+
+async function ask(question) {
+  const run = active;
+  if (!run?.id || !question.trim() || run.asking) return;
+  run.asking = true;
+  controls.forEach(el => el.disabled = true);
+  $("reply").hidden = false;
+  $("answer").textContent = "Checking the order…";
+  $("trace").textContent = "";
+  try {
+    const data = await api("/support/ask", run.customer.token, {order_id:run.id, question});
+    if (run !== active) return;
+    $("answer").textContent = data.answer;
+    $("trace").textContent = new Date().toLocaleTimeString("en-GB") + " · " + data.tool_calls.join(" → ");
+    $("question").value = "";
+  } catch (error) {
+    if (run === active) $("answer").textContent = error.message;
+  } finally {
+    run.asking = false;
+    if (run === active) controls.forEach(el => el.disabled = false);
+  }
+}
+$("questions").addEventListener("submit", event => {
+  event.preventDefault();
+  ask($("question").value);
+});
+document.querySelectorAll(".choices button").forEach(button =>
+  button.addEventListener("click", () => ask(button.textContent)));
+</script>
+</body>
+</html>

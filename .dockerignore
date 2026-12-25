@@ -1,0 +1,8 @@
+*
+!requirements.txt
+!tomato
+!tomato/*.html
+!tomato/*.py
+!tomato/*.sql
+tomato/**/__pycache__/
+tomato/**/*.pyc

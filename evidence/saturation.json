@@ -1,0 +1,163 @@
+{
+  "verdict": "PASS",
+  "finished_utc": "2026-12-21T20:13:02.279564+00:00",
+  "host": "127.0.0.1",
+  "settings": {
+    "profile": "saturation",
+    "riders": 100,
+    "capacity": 2,
+    "orders": 300,
+    "duration": 20,
+    "drain": 60,
+    "seed": 42,
+    "interval": 5,
+    "poll": 1,
+    "accept_delay": 0,
+    "trip": 1,
+    "streams": 3
+  },
+  "elapsed_seconds": 28.391,
+  "drain_seconds": 8.391,
+  "at_window_end": {
+    "created": 300,
+    "paid": 300,
+    "ready": 300,
+    "offered": 200,
+    "assigned": 200,
+    "picked_up": 0,
+    "delivered": 0,
+    "outstanding": 300
+  },
+  "at_finish": {
+    "created": 300,
+    "paid": 300,
+    "ready": 300,
+    "offered": 300,
+    "assigned": 300,
+    "picked_up": 300,
+    "delivered": 300,
+    "outstanding": 0
+  },
+  "held_before_release": {
+    "created": 300,
+    "paid": 300,
+    "ready": 300,
+    "offered": 200,
+    "assigned": 200,
+    "picked_up": 0,
+    "delivered": 0,
+    "outstanding": 300
+  },
+  "verified_gets": 300,
+  "observed_peak": 2,
+  "duplicate_probes": 12,
+  "delivered_streams": 3,
+  "http_statuses": {
+    "200": 5263,
+    "201": 300,
+    "409": 12
+  },
+  "timings_ms": {
+    "ACCEPTED": {
+      "n": 300,
+      "p50": 0.0,
+      "p95": 31.0,
+      "max": 141.0
+    },
+    "DELIVERED": {
+      "n": 300,
+      "p50": 437.0,
+      "p95": 3063.0,
+      "max": 4359.0
+    },
+    "PICKED_UP": {
+      "n": 300,
+      "p50": 375.0,
+      "p95": 1515.0,
+      "max": 2734.0
+    },
+    "READY": {
+      "n": 300,
+      "p50": 0.0,
+      "p95": 16.0,
+      "max": 63.0
+    },
+    "accept": {
+      "n": 312,
+      "p50": 16.0,
+      "p95": 1672.0,
+      "max": 3500.0
+    },
+    "actors": {
+      "n": 1,
+      "p50": 47.0,
+      "p95": 47.0,
+      "max": 47.0
+    },
+    "create": {
+      "n": 300,
+      "p50": 15.0,
+      "p95": 32.0,
+      "max": 172.0
+    },
+    "db_offer_to_accept": {
+      "n": 300,
+      "p50": 772.32,
+      "p95": 3564.26,
+      "max": 5124.96
+    },
+    "db_ready_to_first_offer": {
+      "n": 300,
+      "p50": 36.42,
+      "p95": 8404.14,
+      "max": 9825.53
+    },
+    "payment": {
+      "n": 300,
+      "p50": 0.0,
+      "p95": 31.0,
+      "max": 141.0
+    },
+    "ping": {
+      "n": 600,
+      "p50": 157.0,
+      "p95": 1062.0,
+      "max": 2234.0
+    },
+    "poll": {
+      "n": 2562,
+      "p50": 15.0,
+      "p95": 656.0,
+      "max": 4406.0
+    },
+    "ready_ack_to_poll_observation": {
+      "n": 300,
+      "p50": 812.0,
+      "p95": 9953.0,
+      "max": 13047.0
+    },
+    "sse_wall_clock_lag": {
+      "n": 38,
+      "p50": 116.97,
+      "p95": 186.67,
+      "max": 191.13
+    },
+    "verify": {
+      "n": 300,
+      "p50": 359.0,
+      "p95": 2453.0,
+      "max": 4156.0
+    }
+  },
+  "db_audit": {
+    "max_held_per_rider": 2,
+    "conversions": 300,
+    "unreleased_slots": 0,
+    "capacity_violations": 0,
+    "duplicate_wins": 0,
+    "expired_accepts": 0,
+    "surge_orders": 100,
+    "two_order_routes": 121
+  },
+  "errors": {}
+}

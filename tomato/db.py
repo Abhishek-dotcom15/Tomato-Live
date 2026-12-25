@@ -25,9 +25,9 @@ def distance(lat1, lng1, lat2, lng2):
     return 12_742_000 * math.asin(min(1, math.sqrt(c)))
 
 
-def connect():
+def connect(*, pooled=False):
     path = Path(os.getenv("TOMATO_DB", "data/tomato.db"))
-    conn = sqlite3.connect(path, timeout=8, isolation_level=None)
+    conn = sqlite3.connect(path, timeout=8, isolation_level=None, check_same_thread=not pooled)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys=ON")
     conn.execute("PRAGMA synchronous=NORMAL")
