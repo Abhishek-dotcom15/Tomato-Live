@@ -10,7 +10,7 @@ When a restaurant marks a paid order ready, a queue worker offers it to the near
 
 **Public deployment** · [Run an order](https://tomato-live-backend-lilac.vercel.app/) · [API docs](https://tomato-live-backend-lilac.vercel.app/docs) · [OpenAPI JSON](https://tomato-live-backend-lilac.vercel.app/openapi.json) · [Health](https://tomato-live-backend-lilac.vercel.app/health)
 
-The public app runs on Vercel with Neon and a private Vercel Queues worker. The [live end-to-end checks](evidence/live-flow.json) cover all four roles, signed payments, offer expiry and handoff, five simultaneous acceptance attempts, support, offline recovery and all three bonuses. The [public workload](evidence/live-eval.json) reached 300 READY orders in 120 seconds. All 300 were delivered and verified after 2.812 seconds of additional drain. The Neon audit found zero double assignments or capacity breaches.
+The public app runs on Vercel with Neon and a private Vercel Queues worker. The [live end-to-end checks](evidence/live-flow.json) cover all four roles, signed payments, offer expiry and handoff, five simultaneous acceptance attempts, support, offline recovery and all three bonuses. In the [latest public run](evidence/live-final.json), 100 moving riders delivered all 300 orders by the 120-second cutoff. New orders arrived over the first 110 seconds. The Neon audit found zero double assignments, capacity breaches, expired acceptances or unreleased slots. The 95th percentile from READY to first offer was 218 ms.
 
 ## Run the demo
 
@@ -220,15 +220,17 @@ Local measurements on 22 December 2026 IST. All profiles used 100 moving riders 
 
 ### Public verification on Vercel and Neon
 
-Use the simulator only on infrastructure you control. This example uses a linked deployment, the mock payment environment value, the installed Vercel CLI and the repository virtual environment. The Neon audit is read-only and restricted to the run's restaurant. Omit the CLI wrapper and `--neon-audit` to perform HTTP-only checks.
+Use the simulator only on infrastructure you control. This example uses a linked deployment, the installed Vercel CLI and the activated repository virtual environment. Set `PAYMENT_WEBHOOK_SECRET` to the contest fixture in the current shell. A protected value may be unavailable through `vercel env run`. The Neon audit is read-only and restricted to the run's restaurant. Omit the CLI wrapper and `--neon-audit` to perform HTTP-only checks.
 
 ```sh
-vercel env run --environment production -- python scripts/simulate.py --base-url https://tomato-live-backend-lilac.vercel.app --profile eval --connections 80 --http2 --stagger --poll 2 --neon-audit
+vercel env run --environment production -- python scripts/simulate.py --base-url https://tomato-live-backend-lilac.vercel.app --profile eval --connections 80 --http2 --stagger --poll 2 --arrival-window 110 --neon-audit
 ```
 
 - [First remote attempt](evidence/live-first-attempt.json) stopped after a failed acceptance and 137 READY responses. The simulator observed large end-to-end delays with 80 connections, aligned ping bursts and one-second inbox polling. A sample of 1,500 Vercel invocations had a 100 ms p95 function duration. That measurement excludes client queuing and network latency.
 - [Remote rerun](evidence/live-eval.json) used HTTP/2, staggered starts, two-second offer polling and the same 100 riders, five-second pings, 300 orders and 120-second window. At cutoff it had 300 READY, 299 assigned and 292 delivered. All 300 completed at 122.812 s. Server-side time to first offer had a median of 110.9 ms and p95 of 2,194.46 ms. The Neon audit recorded 300 conversions, 106 two-order routes, peak occupancy two and zero expired wins, duplicate assignments, capacity violations or unreleased slots.
 - [Remote G2](evidence/live-g2.json) verified all 200 orders with 100 riders in 53.984 s, including 13.984 s to finish after the shorter arrival window. The heavier arrival rate exposed longer waits at one restaurant. The implementation subsequently narrowed lock scope and changed targeted workers to wait for a busy pickup.
+- [Final public run](evidence/live-final.json) used the command above on the deployed code from [c6f3ea4](https://github.com/Immortal-CyberGuy/tomato-live-backend/commit/c6f3ea41bfca6776bd39100295d594636cccf516). Orders were scheduled over 110 seconds, leaving ten seconds for delivery in the 120-second window. At the cutoff, all 300 had been created, paid, offered, assigned, picked up and delivered. The harness recorded the report at 120.047 s. It verified 300 final GETs and three terminal streams. The database recorded 100 paired routes and a peak of two slots per rider. All 12 duplicate acceptance probes returned 409. The audit found zero expired acceptances, duplicate wins, capacity violations or unreleased slots.
+- **Timing interpretation.** The final run measured 116.85 ms median and 218.08 ms p95 from READY to first offer on the server. The client observed offers after 2.735 s at p95 with two-second polling. Simulated trips last one second. These measurements exercise dispatch and consistency under synthetic traffic. Network conditions, rider behavior and the organizer's load pattern may differ.
 - [Live flow](evidence/live-flow.json) verified the exact signed payment body, private order access, support traces, an actual 30-second handoff, a 60-second offline cutoff, per-customer throttling and a surge outside the normal radius with both orders on one route. A separate isolated browser profile received 19 SSE events during the deployed demo, asked support and finished delivery at mobile width.
 
 ## Feature checklist
@@ -242,7 +244,7 @@ This file is the master checklist for the Backend Build brief. Use [ARCHITECTURE
 | M1 | API design and auth | 10 | JWTs for four roles, input validation, shared error format and OpenAPI |
 | M2 | State machine and idempotency | 15 | Legal state changes, cancellation, duplicate and conflicting keys |
 | M3 | Location store | 10 | Indexed latest positions, nearest eligible queries and offline recovery |
-| M4 | Dispatch under concurrency | 20 | [300-order run](evidence/eval.json) and race tests |
+| M4 | Dispatch under concurrency | 20 | [300-order public run](evidence/live-final.json) and race tests |
 | M5 | Real-time tracking and ETA | 15 | Authenticated SSE, reconnect, position changes, stale and terminal behavior |
 | M6 | Payment webhook | 10 | Raw signed bytes, payment gating, replay and amount checks |
 | M7 | AI support | 10 | Order-scoped tool calls, verified facts and ops classification |
@@ -311,7 +313,7 @@ The operator view classifies active orders even before the customer asks. The 30
 | 22 Dec 2026 | Codex helped build the local support classifier, select training examples and test paraphrases. | An early version misread “Is my order out for delivery?” as a delay and “What's delaying my food?” as a status question. Filtering common topic and function words and expanding the training set corrected both. [Regression cases](tests/test_support.py) cover them. |
 | 22 Dec 2026 | Codex helped profile and revise the HTTP access path under the simulator. | The [first run](evidence/first-attempt.json) reached 289 READY orders and 263 deliveries by 120 seconds. The server switched from opening connections per request to six pooled readers and one API writer, with separate worker connections. The [rerun](evidence/eval.json) reached 300 READY orders and 300 deliveries. Ping p95 fell from 3,437 to 985 ms. |
 | 22 Dec 2026 | Codex assisted with the browser smoke test and evidence review. | A headless browser followed the order, observed the SSE connection, asked support, checked mobile layout and reached delivery. The simulator separately audited committed occupancy history. |
-| 22 Dec 2026 | Codex implemented Neon transactions, Vercel Queues and the public tests. | The first remote run fell behind. Captured both reports, inspected hosting latency, changed client scheduling and verified the committed slot history directly on Neon. |
+| 22 Dec 2026 | Codex implemented Neon transactions, Vercel Queues and the public tests. | The first remote run fell behind. Preserved the failed and successful reports, checked hosting latency, changed client scheduling and verified slot history directly on Neon. Later changes reduced lock contention for targeted jobs. The public workload was repeated after deployment with 110 seconds of arrivals and a 120-second cutoff. |
 
 ## Submission
 
@@ -320,12 +322,13 @@ The operator view classifies active orders even before the customer asks. The 30
 ### Release checklist
 
 - [x] Produce a fresh [public repository](https://github.com/Immortal-CyberGuy/tomato-live-backend) after the 21 December brief unlock, with `README.md`, [ARCHITECTURE.md](ARCHITECTURE.md), [.env.example](.env.example), role setup, feature status and AI usage notes.
-- [ ] Preserve genuine incremental commits across the five development days requested by the dashboard. Review the final public history for credentials, access tokens, environment files and private logs.
-- [ ] Verify a fresh clone on the final commit. Keep the architecture diagram, data model, trade-offs, endpoints and tool names consistent with the shipped version. Update this checklist for any official clarifications.
+- [x] Check tracked files and Git history for private environment files, key material, tokens and logs. Only the organizer's public synthetic payment fixture is included.
+- [ ] Preserve genuine incremental commits across the five development days requested by the dashboard. The first development session covered 22 December IST. Make changes on the dates you actually work and review the public history again before submitting.
+- [x] Clone the public repository into an empty directory, install dependencies, initialize the local demo and run the full suite. All 36 tests passed in 68.163 seconds on `c6f3ea4` with real deadlines enabled. Repeat after any implementation change.
 - [x] Deploy to a persistent public HTTPS address. Verify database durability across restarts and ensure background dispatch and expiry run without an open browser. Keep test actor creation enabled, configure the evaluator’s designated mock fixture and protect the independent JWT key.
 - [x] Check the public origin in incognito, including `/`, `/docs`, `/health`, actor creation, signed payment, nearest selection, timeout and reassignment, tracking, both support questions and the three bonuses. Confirm a fresh user needs no hosting login.
-- [x] Repeat the 100-rider workload on the submitted host and retain sanitized evidence. Verify both timely work and the absence of duplicate assignments or rider overload. Report partial results accurately.
-- [ ] Supply the GitHub URL, working live URL and exactly three lines totaling at most 600 characters. The interview begins from those lines. Check both links before submitting.
+- [x] Repeat the 100-rider workload on the public host and retain sanitized evidence. Verify both timely work and the absence of duplicate assignments or rider overload. Report partial results accurately.
+- [x] Prepare the GitHub URL, working live URL and a three-line draft totaling at most 600 characters. The interview begins from those lines. Check both links before submitting.
 - [ ] Submit only after the contestant can confirm solo authorship, understanding of every line, accurate AI attribution and compliance with the build window. No teams, copied solutions, shared solution code, proxy walkthrough or duplicate accounts.
 - [ ] Complete the one-attempt camera-and-microphone walkthrough personally. Keep the application available without intervention through **31 January 2027**. Monitor health, backlog, storage, certificates and any hosting limits.
 
