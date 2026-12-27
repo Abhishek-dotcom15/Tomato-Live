@@ -2,17 +2,41 @@
 
 **Live order dispatch, rider tracking and order support** · India AI Open 2026 · Round 2 · Software Engineer (Backend) · Build
 
-When a restaurant marks a paid order ready, a queue worker offers it to the nearest eligible rider. Each offer reserves one capacity slot for up to 30 seconds. A customer can watch the trip, see a changing ETA and ask about delays. The API checks payment, ownership, timing and capacity independently of the browser.
+Tomato Live answers a practical question for a busy restaurant. **Who can pick up this order right now?** When the kitchen finishes a paid order, the system offers it to the nearest online rider with room to carry it. That space is reserved for 30 seconds. If the rider misses the offer, the next eligible rider gets a chance. Two riders cannot claim the same order.
+
+The customer can follow the rider, see when the food should arrive and ask what happened if it is late. The restaurant, rider and customer all see updates from the same order record.
+
+**[Open the food delivery simulator](https://tomato-live-backend-lilac.vercel.app/)** · [API docs](https://tomato-live-backend-lilac.vercel.app/docs) · [OpenAPI JSON](https://tomato-live-backend-lilac.vercel.app/openapi.json) · [Health](https://tomato-live-backend-lilac.vercel.app/health)
 
 [Public repository](https://github.com/Immortal-CyberGuy/tomato-live-backend) · [Architecture and data model](ARCHITECTURE.md) · [API contract](#api-contract) · [Test evidence](#test-evidence) · [Feature checklist](#feature-checklist) · [AI usage log](#ai-usage-log) · [Submission](#submission)
 
-**Local verification** · 36 tests passed with wall-clock checks enabled. A headless Chromium run exercised delivery and support on desktop and mobile layouts. The [300-order rehearsal](evidence/eval.json) recorded 300 deliveries within the 120-second window, zero double assignments and zero capacity violations.
-
-**Public deployment** · [Run an order](https://tomato-live-backend-lilac.vercel.app/) · [API docs](https://tomato-live-backend-lilac.vercel.app/docs) · [OpenAPI JSON](https://tomato-live-backend-lilac.vercel.app/openapi.json) · [Health](https://tomato-live-backend-lilac.vercel.app/health)
-
-The public app runs on Vercel with Neon and a private Vercel Queues worker. The [live end-to-end checks](evidence/live-flow.json) cover all four roles, signed payments, offer expiry and handoff, five simultaneous acceptance attempts, support, offline recovery and all three bonuses. In the [latest public run](evidence/live-final.json), 100 moving riders delivered all 300 orders by the 120-second cutoff. New orders arrived over the first 110 seconds. The Neon audit found zero double assignments, capacity breaches, expired acceptances or unreleased slots. The 95th percentile from READY to first offer was 218 ms.
-
 ## Run the demo
+
+You can take each step yourself or choose **Play full demo** to watch the whole delivery. Keep the tab open while the browser plays the customer, restaurant and riders. The browser calls the working order API using simulated people, locations and payment. **No money changes hands and no food is ordered.**
+
+| Stage | What to do | What happens |
+|---|---|---|
+| 1. Order | Choose **Place demo order** for a ₹129 Margherita pizza from Forno Pizza. | The browser orders one `meal` and sends a signed mock payment. The restaurant can accept only after payment succeeds. |
+| 2. Kitchen | Mark the pizza ready. | The kitchen sends READY. A background worker checks nearby riders and sends an offer. The browser accepts for the selected rider. |
+| 3. Rider match | Compare Ravi’s and Maya’s distances to the restaurant. Send the rider to collect the pizza. | Both riders are available in this example. Ravi is closer, so he gets the first offer. The rider travels to Forno Pizza for pickup. |
+| 4. On the way | Start the accelerated delivery. Follow the scooter and estimated arrival time. Pause or resume the ride to inspect an update. | The simulated rider sends new positions. The server recalculates the time remaining and sends updates to the customer. |
+| 5. Delivered | Open **Activity** to review the order. Return to the first step to run another delivery. | The order closes, location sharing ends and the rider has room for another order. |
+
+After placing the order, choose **Ask about this order** and try **Where is my order?** or **Why is it late?** Open **How was this checked?** to see the records the assistant consulted. An order inside its promised window can correctly return `NOT_LATE`. The assistant cannot infer traffic or a kitchen problem from a missing signal.
+
+**How it works** explains the five stages. Close the guide when you're ready to continue. **Live updates** means the customer is receiving server-sent events (SSE). **Checking for updates** means the browser uses order requests during an active step while the stream is unavailable. The map is an illustration. It shows a sped-up trip, and the arrival estimate uses the distances in the rider's reported positions.
+
+### Interface and credits
+
+The [simulator page](tomato/index.html) uses local [styles](tomato/ui/demo.css) and [browser logic](tomato/ui/demo.js). The [city map](tomato/ui/city.svg), [pizzeria](tomato/ui/restaurant.svg), [scooter](tomato/ui/rider.svg) and [home](tomato/ui/home.svg) are custom illustrations. The [pizza photo](tomato/ui/margherita.webp) comes from [Unsplash](https://images.unsplash.com/photo-1574071318508-1cdbab80d002). [DM Sans](tomato/ui/dm-sans.woff2) is bundled under the [SIL Open Font License 1.1](tomato/ui/OFL.txt).
+
+### Backend verification
+
+The public app runs on Vercel with Neon and a private Vercel Queues worker. The [live API checks](evidence/live-flow.json) cover all four roles, signed payments, offer expiry and handoff, five simultaneous acceptance attempts, support, offline recovery and all three bonuses. In the [recorded public workload](evidence/live-final.json), 100 moving riders delivered all 300 orders by the 120-second cutoff. New orders arrived over the first 110 seconds. The Neon audit found zero double assignments, capacity breaches, expired acceptances or unreleased slots. The 95th percentile from READY to first offer was 218 ms.
+
+The local backend suite passed 36 tests with wall-clock checks enabled. The [300-order rehearsal](evidence/eval.json) recorded 300 deliveries within the 120-second window, zero double assignments and zero capacity violations. See [browser checks](#browser-checks) to test the guided and automatic modes independently.
+
+## Local setup
 
 Use **Python 3.12** with SQLite R*Tree support. No model API key, external payment provider or separate queue server is needed. Run commands from the repository root.
 
@@ -32,10 +56,7 @@ python -m tomato
 
 Run `init_demo.py` **once** on a fresh checkout. It creates a local `.env` with a random JWT key, the public mock webhook fixture and actor creation enabled. It refuses to overwrite an existing file. Startup initializes the database and starts the API and dispatch workers. Use Ctrl+C to stop. Restart with `python -m tomato`.
 
-1. Open the [delivery tracker](http://127.0.0.1:8000/) and select **Run demo order**. Keep the tab open. This accelerated browser client drives the real endpoints with synthetic actors, positions and payment.
-2. Watch the worker offer the order, the rider accept it, and the customer receive tracking events. **Live · SSE** identifies the stream. **API polling** indicates fallback reads if the stream stalls. The map is schematic and the ETA uses server-side distances.
-3. During the trip ask **Where is my order?** and **Why is it late?** The answer shows the tool calls. An order still inside its promise can correctly return `NOT_LATE`.
-4. Open [OpenAPI at /docs](http://127.0.0.1:8000/docs), the [machine-readable schema](http://127.0.0.1:8000/openapi.json) and [health check](http://127.0.0.1:8000/health). For a reviewer demo, expect `ok: true`, at least one worker and `evaluation: true`.
+Open the [local simulator](http://127.0.0.1:8000/) and follow the [five stages](#run-the-demo). The [local health check](http://127.0.0.1:8000/health) should report `ok: true`, at least one worker and `evaluation: true`. The [local API docs](http://127.0.0.1:8000/docs) and [schema](http://127.0.0.1:8000/openapi.json) cover the same calls the demo makes.
 
 The demo uses browser Web Crypto. Open it on localhost, 127.0.0.1 or HTTPS. The named mock fixture is public to every competitor. Use **synthetic data only**. Never use that value for JWTs, a real provider or real transactions.
 
@@ -183,7 +204,20 @@ In a POSIX shell use `TOMATO_LONG_TESTS=1 python -m unittest discover -s tests -
 | [Managed queue tests](tests/test_queue.py) | 3 | Targeted dispatch, duplicate notifications, missed publication and scoped recovery |
 | **Full run** | **36** | **All passed locally with the flag set** |
 
-For desktop and mobile smoke testing, start the service separately. With Chrome or Chromium and Node 20.12, run `node --experimental-websocket scripts/check-browser.mjs`. Set `CHROME` to the browser executable if it is installed elsewhere. The [script](scripts/check-browser.mjs) opens an isolated headless profile, launches the order demo, observes live SSE, asks a question during delivery, checks a 390 px mobile viewport and waits for delivery. It expects at least ten events and no browser exceptions. Screenshots go to `reports/`.
+### Browser checks
+
+Start the local service separately. The [browser test](scripts/check-browser.mjs) needs Chrome or Chromium and Node 20.12 with WebSocket support. Set `CHROME` to the browser executable if it is installed elsewhere. Each command starts an isolated headless browser profile and creates a new synthetic order.
+
+```sh
+node --experimental-websocket scripts/check-browser.mjs
+node --experimental-websocket scripts/check-browser.mjs --auto
+```
+
+- **Guided mode** checks that the kitchen waits for input, the nearer rider appears first with both distances, pickup and tracking progress, and support consults the order record. It also checks the layout at a 390 px mobile width.
+- **Automatic mode** uses **Play full demo**. It pauses during delivery, checks that the scooter stays still and resumes the trip.
+- **Both modes** use pointer clicks, check movement and at least ten tracking events, wait for delivery, return to the order screen and check for browser exceptions. Screenshots go to `reports/`.
+
+To target the public deployment, insert `https://tomato-live-backend-lilac.vercel.app/` after the script name and before the optional `--auto` flag.
 
 ### Simulator
 
@@ -231,7 +265,7 @@ vercel env run --environment production -- python scripts/simulate.py --base-url
 - [Remote G2](evidence/live-g2.json) verified all 200 orders with 100 riders in 53.984 s, including 13.984 s to finish after the shorter arrival window. The heavier arrival rate exposed longer waits at one restaurant. The implementation subsequently narrowed lock scope and changed targeted workers to wait for a busy pickup.
 - [Final public run](evidence/live-final.json) used the command above on the deployed code from [c6f3ea4](https://github.com/Immortal-CyberGuy/tomato-live-backend/commit/c6f3ea41bfca6776bd39100295d594636cccf516). Orders were scheduled over 110 seconds, leaving ten seconds for delivery in the 120-second window. At the cutoff, all 300 had been created, paid, offered, assigned, picked up and delivered. The harness recorded the report at 120.047 s. It verified 300 final GETs and three terminal streams. The database recorded 100 paired routes and a peak of two slots per rider. All 12 duplicate acceptance probes returned 409. The audit found zero expired acceptances, duplicate wins, capacity violations or unreleased slots.
 - **Timing interpretation.** The final run measured 116.85 ms median and 218.08 ms p95 from READY to first offer on the server. The client observed offers after 2.735 s at p95 with two-second polling. Simulated trips last one second. These measurements exercise dispatch and consistency under synthetic traffic. Network conditions, rider behavior and the organizer's load pattern may differ.
-- [Live flow](evidence/live-flow.json) verified the exact signed payment body, private order access, support traces, an actual 30-second handoff, a 60-second offline cutoff, per-customer throttling and a surge outside the normal radius with both orders on one route. A separate isolated browser profile received 19 SSE events during the deployed demo, asked support and finished delivery at mobile width.
+- [Live API flow](evidence/live-flow.json) verified the exact signed payment body, private order access, support traces, an actual 30-second handoff, a 60-second offline cutoff, per-customer throttling and a surge outside the normal radius with both orders on one route.
 
 ## Feature checklist
 
@@ -312,12 +346,13 @@ The operator view classifies active orders even before the customer asks. The 30
 | 22 Dec 2026 | Codex assisted with API design, database constraints, dispatch, payment verification, the browser client, tests and documentation. | Real HTTP tests cover concurrent writes, signed requests, user isolation, expiry, stream replay and restart. Payment, authorization, deadlines, ETA and capacity stay in deterministic code. |
 | 22 Dec 2026 | Codex helped build the local support classifier, select training examples and test paraphrases. | An early version misread “Is my order out for delivery?” as a delay and “What's delaying my food?” as a status question. Filtering common topic and function words and expanding the training set corrected both. [Regression cases](tests/test_support.py) cover them. |
 | 22 Dec 2026 | Codex helped profile and revise the HTTP access path under the simulator. | The [first run](evidence/first-attempt.json) reached 289 READY orders and 263 deliveries by 120 seconds. The server switched from opening connections per request to six pooled readers and one API writer, with separate worker connections. The [rerun](evidence/eval.json) reached 300 READY orders and 300 deliveries. Ping p95 fell from 3,437 to 985 ms. |
-| 22 Dec 2026 | Codex assisted with the browser smoke test and evidence review. | A headless browser followed the order, observed the SSE connection, asked support, checked mobile layout and reached delivery. The simulator separately audited committed occupancy history. |
+| 22 Dec 2026 | Codex assisted with the original browser smoke test and evidence review. | The original tracker test followed one order, observed the SSE connection, asked support, checked mobile layout and reached delivery. The simulator separately audited committed occupancy history. |
 | 22 Dec 2026 | Codex implemented Neon transactions, Vercel Queues and the public tests. | The first remote run fell behind. Preserved the failed and successful reports, checked hosting latency, changed client scheduling and verified slot history directly on Neon. Later changes reduced lock contention for targeted jobs. The public workload was repeated after deployment with 110 seconds of arrivals and a 120-second cutoff. |
+| 22 Dec 2026 | Codex helped redesign the simulator around a single pizza delivery, create the map and icons, integrate the credited photo and font, and write guided and automatic browser checks. | The interface explains the roles and compares the two riders. Payment verification, dispatch decisions and estimated arrival remain on the server. [Browser checks](#browser-checks) passed locally in both modes, with 24 live events in each run. All 36 backend tests passed again. |
 
 ## Submission
 
-**Round 2 deadline** · Saturday **26 December 2026, 11:59 PM IST** under the supplied rules. The dashboard and [public timeline](https://acciojob.com/aiopen) display 27 December. Use the earlier [rules deadline](https://acciojob.com/aiopen/rules). The dashboard says links lock on submission. Complete the walkthrough as soon as the portal allows after submission.
+**Round 2 deadline** · Saturday **26 December 2026, 11:59 PM IST** under the [contest rules](https://acciojob.com/aiopen/rules). The personalized dashboard lists 27 December. Use the earlier deadline. Links lock on submission. Complete the walkthrough as soon as the portal allows after submission.
 
 ### Release checklist
 

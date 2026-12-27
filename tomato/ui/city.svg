@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 760 540" preserveAspectRatio="none" fill="none">
+  <!-- An illustrated neighbourhood. Street and marker coordinates are shared with demo.js. -->
+  <defs>
+    <pattern id="blocks" x="8" y="4" width="148" height="96" patternUnits="userSpaceOnUse" patternTransform="rotate(-12)">
+      <rect width="148" height="96" fill="#eeeade"/>
+      <path stroke="#fffef8" stroke-width="6" d="M0 0H148V96H0ZM0 45H148M54 0V45M114 0V45M88 45V96M37 45V96"/>
+      <g stroke="#dedbce" stroke-width="2.5" stroke-linejoin="round" fill="#e5e1d4">
+        <path d="M10 10h35v22H34V20H10zM65 10h37v19H86v7H65zM122 12h17v19h-17zM11 55h16v29H11zM47 54h30v19H64v12H47zM101 65h32v18h-32z"/>
+      </g>
+      <path stroke="white" opacity=".45" stroke-width="2" d="M10 12h34m21 0h37m20 2h18M10 56h17m19 0h32m22 11h34"/>
+    </pattern>
+    <g id="tree">
+      <ellipse cx="5" cy="3" rx="11" ry="5" fill="#416047" opacity=".17"/>
+      <path d="M0 2v-9" stroke="#806445" stroke-width="3.6" stroke-linecap="round"/>
+      <path d="M-11-10c0-7 4-17 11-17 8 0 12 12 12 17C12 2-11 2-11-10" fill="#5fa874"/>
+      <path d="M-11-12c0-6 4-15 10-15 4 0 7 4 7 11 0 9-17 14-17 4" fill="#8acb7e"/>
+      <path d="M-7-16q2-6 5-7" stroke="#bce390" stroke-width="3" stroke-linecap="round"/>
+    </g>
+    <g id="grove">
+      <use xlink:href="#tree" transform="translate(19 -6) scale(.8)"/>
+      <use xlink:href="#tree" transform="translate(1 1) scale(1.1)"/>
+      <use xlink:href="#tree" transform="translate(15 7) scale(.63)"/>
+    </g>
+    <g id="tower">
+      <path fill="#645e46" opacity=".13" d="M0 0 37-24 80-6 44 13Z"/>
+      <path fill="#c6c3b4" d="M36 9V-21L59-29V0Z"/>
+      <path fill="#dedacb" d="M0 0V-30L36-21V9Z"/>
+      <path fill="#fffdf4" d="M0-30 22-38 59-29 36-21Z"/>
+      <path fill="#e6e2d8" d="M6-30 23-36 52-29 36-23Z"/>
+      <path stroke="#b6b8ac" stroke-width="4" stroke-dasharray="4 4" d="m5-21 27 7M5-12l27 7M5-4l27 7"/>
+      <path stroke="#9caa9d" stroke-width="4" stroke-dasharray="4 4" d="m41-16 16-6m-16 15 16-6M41 2l16-6"/>
+    </g>
+    <g id="car">
+      <rect width="26" height="13" x="-11" y="-4" rx="5" fill="#423b34" opacity=".17"/>
+      <rect width="26" height="12" x="-13" y="-6" rx="4" fill="currentColor"/>
+      <rect width="17" height="10" x="-10" y="-5" rx="3" fill="#627586"/>
+      <rect width="10" height="11" x="-7" y="-5.5" rx="2" fill="currentColor"/>
+      <path stroke="#fffddd" stroke-width="2" d="M11 2v2m0-8v2"/>
+    </g>
+    <path id="small" d="M-20 41 274-22M-10 136 297 70 404 141 795 57M97-16 119 82 167 111 189 206M60 220 90 349 138 531M-6 400 311 331 359 365 599 314 785 274M203 558 167 391M246 557 210 387M666 555 563 103 547-14M706 315 646 86M790 319 734 329M-13 531 460 429M52 349 125 302 112 246M232 105 262 242M415-20 432 73 577 42M527 110 550 228M690-19 701 32 790 91M307 79 339 232M669 293 753 350M331 349 372 541M417 342 435 439M44-8 60 73M372 91 396 200"/>
+    <path id="main" d="M-20 103 320 30Q338 26 348 33L441 96Q452 103 469 99L783 31M-8 366 272 312 258 249 366 226 423 264 509 245 495 184 783 122M-11 208 191 164Q205 161 211 169L258 249M272 312 327 560M-22 475 293 407 520 358 564 321Q578 308 593 305L790 263M423 264 482 530M508 244 545 353M495 184 469 99 438-28M258 249 211 35 198-28M348 33 366 226M279 134 244 142 96 172M604-10 672 290M509 245 794 183M657 308 652 321M662 220 767 236M-6 273 162 239 185 339"/>
+  </defs>
+  <rect width="760" height="540" fill="url(#blocks)"/>
+  <use xlink:href="#small" stroke="#fffdf8" stroke-width="10" stroke-linejoin="round"/>
+  <!-- Parks, running paths, lake and playing field -->
+  <path fill="#c1e1ac" d="M-20 100 211 46 229 144 181 170-10 214ZM477-15 597-15 610 66 475 96 455 1ZM310 418 448 392 479 551H338ZM-18 364 83 345 110 450-12 472Z"/>
+  <path fill="#acd69b" d="M-5 111 97 89Q74 136 30 136T-5 151ZM106 159Q135 90 175 90T222 134L183 156ZM332 475Q393 486 432 452L448 528H346Z"/>
+  <path stroke="#f5fae2" stroke-width="6" d="M10 100Q102 97 60 152T135 178M14 210 43 165Q98 146 119 128T225 90M337 433 438 501M403 540Q369 473 404 458T437 391M527-4Q572 42 499 92"/>
+  <path fill="#c1e2ad" d="M760 292Q727 320 660 322C568 325 612 397 511 424Q449 458 441 540H760Z"/>
+  <path stroke="#e2f1c5" stroke-width="14" fill="#94d5e8" d="M780 314Q744 350 677 351C603 350 625 430 534 449Q480 457 461 561H780Z"/>
+  <path d="M765 370Q740 385 696 381T620 450Q596 473 561 482T505 547H767Z" fill="#87cfe5"/>
+  <g stroke="#c7f1fe" stroke-width="3" stroke-linecap="round">
+    <path d="M515 513h15m-6 7h21m128-134h28m-8 8h22m-96 122h36m-14-10h25m17-60h17m-130 19h25"/>
+  </g>
+  <g transform="translate(519 490) rotate(-12)">
+    <path fill="#fefdf8" d="M-9 4H9L5 9H-6Z"/>
+    <path fill="white" d="M-7 2H0V-15ZM2-9V2H8Z"/>
+  </g>
+  <g transform="translate(491 28) rotate(-12)">
+    <rect width="75" height="44" rx="4" fill="#68b690" stroke="#96cf98" stroke-width="7"/>
+    <path stroke="#eaf5d8" stroke-width="1.5" d="M5 5H70V39H5ZM5 10H70M5 34H70M20 10V34M55 10V34M20 22H55M38 0V44"/>
+  </g>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <use xlink:href="#main" stroke="#d9d7ca" stroke-width="24"/>
+    <use xlink:href="#main" stroke="#fffefb" stroke-width="21"/>
+    <path stroke="#f9dca3" stroke-width="10" d="M-20 103 320 30Q338 26 348 33L441 96Q452 103 469 99L783 31M-22 475 293 407 520 358 564 321Q578 308 593 305L790 263"/>
+  </g>
+  <g fill="#008f56" opacity=".14">
+    <path d="M291 258 362 241 410 274 425 338 359 351 298 314Z M569 254 621 242 632 292 579 298Z M675 12 753-9 776 27 686 44Z"/>
+  </g>
+  <g fill="#827c6c" font-family="Arial,sans-serif" font-size="12" font-weight="600" letter-spacing="1.4" text-anchor="middle" opacity=".77">
+    <text x="276" y="46" transform="rotate(-12 276 46)">80 FT ROAD</text>
+    <text x="151" y="442" transform="rotate(-12 151 442)">5TH CROSS</text>
+    <text x="681" y="293" transform="rotate(-12 681 293)">LAKE ROAD</text>
+    <text x="100" y="139" transform="rotate(-12 100 139)" fill="#427a44">GREEN PARK</text>
+    <text x="650" y="474" font-size="13" fill="#377893" transform="rotate(-12 650 474)">MADIWALA LAKE</text>
+  </g>
+  <use xlink:href="#tower" transform="translate(5 248) scale(.98)"/>
+  <use xlink:href="#tower" transform="translate(67 283) scale(.7)"/>
+  <use xlink:href="#tower" transform="translate(272 171) scale(.84)"/>
+  <use xlink:href="#tower" transform="translate(674 221) scale(.88)"/>
+  <use xlink:href="#tower" transform="translate(723 86) scale(.63)"/>
+  <use xlink:href="#tower" transform="translate(179 519) scale(.84)"/>
+  <use xlink:href="#tower" transform="translate(214 495) scale(.67)"/>
+  <use xlink:href="#tower" transform="translate(391 398) scale(.6)"/>
+  <g>
+    <use xlink:href="#grove" x="32" y="158"/><use xlink:href="#tree" x="66" y="104"/>
+    <use xlink:href="#grove" x="146" y="93"/><use xlink:href="#tree" x="208" y="128"/>
+    <use xlink:href="#tree" x="132" y="176"/><use xlink:href="#tree" x="80" y="225"/>
+    <use xlink:href="#grove" x="11" y="303"/><use xlink:href="#grove" x="45" y="408"/>
+    <use xlink:href="#tree" x="28" y="433"/><use xlink:href="#grove" x="195" y="396"/>
+    <use xlink:href="#tree" x="257" y="496"/><use xlink:href="#grove" x="346" y="450"/>
+    <use xlink:href="#grove" x="408" y="501"/><use xlink:href="#tree" x="458" y="451"/>
+    <use xlink:href="#tree" x="600" y="53"/><use xlink:href="#grove" x="387" y="32"/>
+    <use xlink:href="#tree" x="300" y="83"/><use xlink:href="#tree" x="327" y="208"/>
+    <use xlink:href="#grove" x="331" y="310"/><use xlink:href="#tree" x="363" y="297"/>
+    <use xlink:href="#tree" x="474" y="316"/><use xlink:href="#tree" x="391" y="176"/>
+    <use xlink:href="#grove" x="639" y="363"/><use xlink:href="#tree" x="704" y="338"/>
+    <use xlink:href="#grove" x="580" y="411"/><use xlink:href="#tree" x="535" y="424"/>
+    <use xlink:href="#grove" x="581" y="289"/><use xlink:href="#tree" x="708" y="132"/>
+    <use xlink:href="#tree" x="761" y="226"/><use xlink:href="#tree" x="729" y="256"/>
+  </g>
+  <use xlink:href="#car" transform="translate(51 360) rotate(-11) scale(.85)" color="#6ba0bf"/>
+  <use xlink:href="#car" transform="translate(317 499) rotate(77) scale(.86)" color="#eb9764"/>
+  <use xlink:href="#car" transform="translate(387 388) rotate(-12) scale(.8)" color="#8796ad"/>
+  <use xlink:href="#car" transform="translate(231 123) rotate(77) scale(.8)" color="#ffc85a"/>
+  <use xlink:href="#car" transform="translate(717 135) rotate(-12) scale(.8)" color="#b8a2d8"/>
+</svg>

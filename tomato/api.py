@@ -13,6 +13,7 @@ from anyio import from_thread
 from fastapi import Depends, FastAPI, Header, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
 
 from . import auth, dispatch, models as m, orders, support as ai
@@ -117,6 +118,7 @@ class BodyLimit:
 
 
 app.add_middleware(BodyLimit)
+app.mount("/ui", StaticFiles(directory=Path(__file__).with_name("ui")), name="ui")
 
 
 async def signed_request(request: Request, signature: str = Header(alias="X-Signature")):

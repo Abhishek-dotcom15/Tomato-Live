@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 105">
+<ellipse cx="60" cy="95" rx="56" ry="7" opacity=".2" fill="#314349"/>
+<path fill="#41536d" d="M87 10H99V38H87Z"/><path fill="#5f7897" d="M85 8H101V15H85Z"/>
+<path fill="#eab069" d="M15 40H105V92H15Z"/><path fill="#ffe1a9" d="M19 44H100V89H19Z"/>
+<path fill="#304a71" d="M4 48 18 16H100L115 48V54H4Z"/>
+<path fill="#5179a9" d="M4 47 18 14H100L115 47Z"/><path fill="#658dba" d="M17 14H99L101 19H15Z"/>
+<path fill="#c68e57" d="M30 91V45L60 16 90 45V91Z"/>
+<path fill="#fff0d0" d="M34 91V40L60 14 86 40V91Z"/>
+<path d="M26 45 60 11 94 45" fill="none" stroke="#2b4163" stroke-width="10" stroke-linejoin="round"/><path d="M24 41 60 6 96 41" fill="none" stroke="#537fae" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+<g stroke="#fcfbeb" stroke-width="3" fill="#80bad1"><path d="M16 62H34V81H16ZM86 62H104V81H86Z"/><circle cx="60" cy="37" r="9" stroke="#c9a677"/></g>
+<path stroke="#fff6e6" stroke-width="2" d="M25 62v20m-9-10h18m52 0h18m-9-10v20M60 28v18m-9-9H69"/>
+<rect x="47" y="54" width="26" height="38" rx="3" fill="#314a70"/><rect x="50" y="57" width="20" height="34" fill="#537fac"/><circle cx="66" cy="76" r="2" fill="#ffcf4f"/>
+<path stroke="#aa866f" stroke-width="6" stroke-linecap="round" d="M11 92H109"/><path stroke="#ead5b7" stroke-width="5" d="M39 93H81M43 88H77"/>
+<g id="bush"><path d="M1 94A12 12 0 0 1 23 85C28 76 41 84 38 94" fill="#429264"/><circle cx="12" cy="84" r="7" fill="#79bd6b"/><circle cx="29" cy="87" r="5" fill="#79bd6b"/></g><use href="#bush" x="81"/>
+</svg>

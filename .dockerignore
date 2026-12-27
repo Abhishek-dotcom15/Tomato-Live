@@ -4,5 +4,7 @@
 !tomato/*.html
 !tomato/*.py
 !tomato/*.sql
+!tomato/ui/
+!tomato/ui/**
 tomato/**/__pycache__/
 tomato/**/*.pyc
