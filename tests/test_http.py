@@ -46,7 +46,11 @@ class HttpTests(unittest.TestCase):
     def setUpClass(cls):
         tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(tmp.cleanup)
+        # An evaluator may have the production CLI environment loaded. The API
+        # resolves CLOUD at import, so override the module flag as well.
+        cls.enterClassContext(patch("tomato.api.CLOUD", False))
         settings = patch.dict(os.environ, TOMATO_DB=str(Path(tmp.name)/"http.db"),
+                              TOMATO_CLOUD="false", VERCEL_ENV="test", DATABASE_URL="",
                               JWT_SECRET=secrets.token_hex(32), PAYMENT_WEBHOOK_SECRET=secrets.token_hex(16),
                               WORKERS="2", ENABLE_EVAL_ACTORS="true")
         settings.start()
@@ -124,14 +128,36 @@ class HttpTests(unittest.TestCase):
         return self.client.post("/api/support/ask", headers=headers(actor or self.c),
                                 json={"order_id":order["id"], "question":question})
 
-    def test_contract_and_identity(self):
-        self.assertTrue(self.client.get("/health").json()["ok"])
+    def test_public_contract(self):
+        health = self.client.get("/health").raise_for_status().json()
+        self.assertTrue(health["ok"] and health["evaluation"])
+        self.assertEqual(health["storage"], "sqlite")
         self.assertIn("SwaggerUI", self.client.get("/docs").text)
-        spec = self.client.get("/openapi.json").json()
-        for path in ("orders","eval/actors","support/ask","payments/webhook","orders/{id}/status",
-                     "orders/{id}","orders/{id}/track","riders/{id}/location","riders/{id}/offers",
-                     "riders/{id}/offers/{offerId}/accept"):
-            self.assertIn("/api/"+path, spec["paths"])
+        paths = self.client.get("/openapi.json").json()["paths"]
+        for method, routes in {
+            "get": ("orders/{id}", "orders/{id}/track", "riders/{id}/offers"),
+            "post": ("orders", "eval/actors", "support/ask", "payments/webhook",
+                     "orders/{id}/status", "riders/{id}/location", "riders/{id}/offers/{offerId}/accept"),
+        }.items():
+            for route in routes:
+                self.assertIn(method, paths["/api/" + route], route)
+        for route, header in (("orders", "Idempotency-Key"), ("payments/webhook", "X-Signature")):
+            params = paths["/api/" + route]["post"]["parameters"]
+            self.assertIn(header, [p["name"] for p in params if p["in"] == "header" and p["required"]])
+        self.assertEqual(set(self.r), {"id", "token", "capacity"})
+        self.assertEqual(self.r["capacity"], self.seed["rider_capacity"])
+        for actor in (self.shop, self.c):
+            self.assertEqual(set(actor), {"id", "token"})
+        self.ping(self.r)
+        order = self.ready()
+        self.assertTrue({"id", "status", "total"} <= order.keys())
+        self.offer(self.r, order)
+        inbox = self.client.get(f"/api/riders/{self.r['id']}/offers", headers=headers(self.r)).json()
+        self.assertEqual(set(inbox), {"offers"})
+        self.assertEqual(set(inbox["offers"][0]), {"offer_id", "order_id"})
+        self.status(order, "CANCELLED").raise_for_status()
+
+    def test_authentication_ownership_and_validation(self):
         order = self.create().json()
         url = "/api/orders/"+order["id"]
         errors = [

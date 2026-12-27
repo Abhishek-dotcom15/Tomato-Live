@@ -153,15 +153,20 @@ def home():
 
 @app.get("/health", tags=["Service"])
 def health():
+    """Cloud metrics include global lag, active lag and idle dispatches awaiting a rider."""
     with database() as db:
-        due = db.execute("SELECT min(due) FROM jobs").fetchone()[0]
-        lag = max(0, time.time() - due) if due else 0
-    alive = "queue" if CLOUD else sum(w.is_alive() for w in app.state.workers)
-    if not alive or (not CLOUD and lag > 30):
-        fail(503, "WORKER_UNAVAILABLE", "No active worker or dispatch queue is overdue.")
+        if CLOUD:
+            alive = "queue"
+            metrics = cloud.queue_health(db, time.time())
+        else:
+            due = db.execute("SELECT min(due) FROM jobs").fetchone()[0]
+            lag = max(0, time.time() - due) if due else 0
+            alive = sum(w.is_alive() for w in app.state.workers)
+            if not alive or lag > 30:
+                fail(503, "WORKER_UNAVAILABLE", "No active worker or dispatch queue is overdue.")
+            metrics = {"oldest_due_seconds": round(lag, 2)}
     return {"ok": True, "workers": alive, "storage": "neon" if CLOUD else "sqlite",
-            "oldest_due_seconds": round(lag, 2),
-            "evaluation": os.getenv("ENABLE_EVAL_ACTORS","").lower() == "true"}
+            "evaluation": os.getenv("ENABLE_EVAL_ACTORS","").lower() == "true", **metrics}
 
 
 @app.post("/api/eval/actors", response_model=m.Actors, tags=["Evaluation"])

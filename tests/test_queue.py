@@ -77,3 +77,38 @@ class QueueTest(unittest.TestCase):
         self.send.assert_awaited_once()
         self.assertEqual(self.send.await_args.args[1],{"order_id":target})
         self.assertEqual(self.conn.execute("SELECT count(*) FROM offers").fetchone()[0],0)
+
+    def test_idle_dispatch_is_visible_and_becomes_active_when_rider_returns(self):
+        target = self.ready()
+        now = db.time.time() + cloud.DISPATCH_WINDOW + 10
+        with patch.object(cloud.time, "time", return_value=now):
+            asyncio.run(cloud.consume(target))
+        self.send.assert_not_awaited()
+        due = self.conn.execute("SELECT due FROM jobs").fetchone()[0]
+        self.assertEqual(cloud.queue_health(self.conn, due - 1)["dormant_dispatch_jobs"], 0)
+        self.conn.execute("INSERT INTO actors VALUES('r2','other','rider',1,0,0)")
+        self.conn.execute("INSERT INTO locations(rider_id,lat,lng,seen) VALUES('r2',0,0,?)", (due,))
+        self.assertEqual(cloud.queue_health(self.conn, due + 5), {
+            "oldest_due_seconds": 5, "active_oldest_due_seconds": 0, "dormant_dispatch_jobs": 1,
+        })
+        self.conn.execute("UPDATE locations SET seen=? WHERE rider_id='r'", (due + 6,))
+        self.assertEqual(cloud.queue_health(self.conn, due + 7), {
+            "oldest_due_seconds": 7, "active_oldest_due_seconds": 7, "dormant_dispatch_jobs": 0,
+        })
+
+    def test_overdue_expiry_and_stalled_early_retry_are_active(self):
+        expires = self.ready()
+        asyncio.run(cloud.consume(expires))
+        stalled = self.ready()
+        now = db.time.time() + cloud.DISPATCH_WINDOW + 200
+        self.conn.execute("UPDATE jobs SET due=? WHERE order_id=?", (now - 7, expires))
+        self.conn.execute("UPDATE orders SET no_rider=1 WHERE id=?", (stalled,))
+        self.conn.execute("UPDATE jobs SET due=? WHERE order_id=?", (now - 205, stalled))
+        expected = {"oldest_due_seconds": 205, "active_oldest_due_seconds": 205,
+                    "dormant_dispatch_jobs": 0}
+        self.assertEqual(cloud.queue_health(self.conn, now), expected)
+        self.conn.execute("UPDATE jobs SET due=? WHERE order_id=?", (now - 10, stalled))
+        metrics = cloud.queue_health(self.conn, now)
+        self.assertEqual(metrics["dormant_dispatch_jobs"], 1)
+        self.assertEqual(metrics["active_oldest_due_seconds"], 7)
+        self.assertEqual(metrics["oldest_due_seconds"], 10)
